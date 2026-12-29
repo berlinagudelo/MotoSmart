@@ -38,9 +38,27 @@
   white-space: pre-line;
 }
 
-.consent-draft {
+.consent-links {
+  margin: 0;
+  color: #5c5c61;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.consent-links a {
   color: #9b2828;
   font-weight: 700;
+}
+
+.account-legal-links {
+  margin: 0;
+  color: #aaa;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.account-legal-links a {
+  color: #ff8a86;
 }
 
 .consent-accept {

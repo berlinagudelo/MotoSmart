@@ -26,6 +26,7 @@ from services.consentimiento import (
     VERSION_CONSENTIMIENTO,
     tiene_consentimiento_vigente,
 )
+from services.legal import datos_responsable
 from services.privacidad import (
     ErrorPrivacidad,
     anonimizar_usuario,
@@ -363,6 +364,16 @@ def cabeceras_seguridad(respuesta):
 @app.route('/')
 def home():
     return render_template('index.html')
+
+
+@app.route('/legal/privacidad')
+def legal_privacidad():
+    return render_template('legal/privacidad.html', responsable=datos_responsable())
+
+
+@app.route('/legal/terminos')
+def legal_terminos():
+    return render_template('legal/terminos.html', responsable=datos_responsable())
 
 
 @app.route('/health', methods=['GET'])

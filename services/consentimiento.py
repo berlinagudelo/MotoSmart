@@ -4,34 +4,16 @@ from datetime import datetime, timezone
 from modelo.consentimiento import ConsentimientoTratamiento
 
 
-VERSION_CONSENTIMIENTO = 'borrador-1.0'
-TEXTO_CONSENTIMIENTO = """BORRADOR PARA REVISIÓN JURÍDICA
+VERSION_CONSENTIMIENTO = '1.0'
+TEXTO_CONSENTIMIENTO = """Autorización para el tratamiento de datos personales
 
-Autorización para el tratamiento de datos personales
+Al marcar «Acepto» autorizo a MotoSmart y al taller que seleccioné a tratar mis datos personales, bajo responsabilidad compartida, para crear y administrar mi cuenta; identificar mis motocicletas; gestionar citas, diagnósticos, órdenes de servicio, inventario asociado y facturas; enviarme comunicaciones relacionadas con esos servicios; y proteger la plataforma y cumplir obligaciones legales.
 
-Al marcar “Acepto” autorizo a MotoSmart y al taller que seleccioné a tratar mis
-datos personales bajo responsabilidad compartida para crear y administrar mi
-cuenta; identificar mis motocicletas; gestionar citas, diagnósticos, órdenes de
-servicio, inventario asociado, facturas y comunicaciones relacionadas con esos
-servicios; proteger la plataforma y cumplir obligaciones legales.
+Los datos tratados pueden incluir mi nombre, correo electrónico, teléfono, credenciales de la cuenta, información de mis motocicletas, diagnósticos y el historial de servicios. El alojamiento, el envío de correos y otro procesamiento técnico pueden ser prestados por proveedores que actúan por cuenta de MotoSmart o del taller, únicamente para operar el servicio y proteger la información. Mis datos no se usan para publicidad ajena al servicio ni se venden a terceros.
 
-Los datos tratados pueden incluir mi nombre, correo, teléfono, credenciales de
-cuenta, información de mis motocicletas y el historial de servicios. El
-alojamiento, correo electrónico y procesamiento técnico pueden ser prestados por
-proveedores que actúan por cuenta de MotoSmart o del taller, únicamente para
-operar el servicio y proteger la información. No se autoriza el uso para
-publicidad no relacionada ni la venta de los datos.
+Puedo ejercer mis derechos de conocer, actualizar, rectificar, solicitar prueba de esta autorización, revocar la autorización o pedir la supresión de mis datos, sujeto a los deberes legales de conservación, a través de los canales de atención indicados en la Política de Tratamiento de Datos Personales, disponible en la Plataforma. También puedo descargar mis datos o eliminar mi cuenta desde los ajustes de MotoSmart. Sin los datos necesarios no es posible crear la cuenta ni prestar los servicios solicitados.
 
-Puedo solicitar acceso, actualización, rectificación, prueba de esta
-autorización, revocación o supresión, sujeto a los deberes legales de
-conservación, a MotoSmart o al taller mediante sus canales de atención. La
-exportación y eliminación de la cuenta también están disponibles en los ajustes
-de MotoSmart. Sin los datos necesarios no será posible crear la cuenta ni
-prestar los servicios solicitados.
-
-Este texto es un borrador operativo. Antes de usarlo en producción, los
-responsables deben completar y revisar sus datos de identificación, canales de
-atención, finalidades y política de tratamiento con asesoría jurídica."""
+La aceptación de esta autorización es libre, previa, expresa e informada. La Plataforma conserva como evidencia la versión del texto aceptado, su huella digital y la fecha de aceptación. La Política de Tratamiento de Datos Personales complementa las finalidades, los derechos y los canales de atención."""
 
 HASH_CONSENTIMIENTO = hashlib.sha256(
     TEXTO_CONSENTIMIENTO.encode('utf-8')

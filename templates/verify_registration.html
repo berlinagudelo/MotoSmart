@@ -8,6 +8,7 @@
   <title>Verificar correo | MotoSmart</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/legal.css', v='legal-1') }}">
 </head>
 
 <body>
@@ -31,6 +32,7 @@
         </form>
         <p id="verification-status" role="status" aria-live="polite"></p>
         <a href="/">Volver a MotoSmart</a>
+        <p class="legal-links"><a href="{{ url_for('legal_privacidad') }}">Política de Tratamiento de Datos</a> · <a href="{{ url_for('legal_terminos') }}">Términos y Condiciones</a></p>
       </div>
     </section>
   </main>

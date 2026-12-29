@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block titulo %}Legal{% endblock %} | MotoSmart</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/legal.css', v='legal-1') }}">
+</head>
+<body class="legal-body">
+  <header class="legal-header">
+    <a class="brand" href="/"><b>M</b> Moto<span>Smart</span></a>
+    <nav class="legal-nav" aria-label="Documentos legales">
+      <a href="{{ url_for('legal_privacidad') }}"{% if request.endpoint == 'legal_privacidad' %} aria-current="page"{% endif %}>Privacidad</a>
+      <a href="{{ url_for('legal_terminos') }}"{% if request.endpoint == 'legal_terminos' %} aria-current="page"{% endif %}>Términos</a>
+    </nav>
+  </header>
+  <main class="legal-shell">
+    {% block contenido %}{% endblock %}
+  </main>
+  <footer class="legal-footer">
+    <p>{{ responsable.nombre }} · Documentos legales</p>
+    <nav aria-label="Enlaces legales">
+      <a href="{{ url_for('legal_privacidad') }}">Política de Tratamiento de Datos Personales</a>
+      <a href="{{ url_for('legal_terminos') }}">Términos y Condiciones</a>
+      <a href="/">Inicio</a>
+    </nav>
+  </footer>
+</body>
+</html>

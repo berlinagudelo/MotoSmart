@@ -155,6 +155,8 @@ MotoSmart/
 ├── services/              # Priorización, seguridad, OCR, privacidad, validación
 ├── static/                # Estilos y JavaScript del cliente
 ├── templates/index.html   # Interfaz principal
+├── templates/legal/       # Páginas públicas de política y términos
+├── docs/legal/            # Textos legales para revisión y checklist
 ├── tests/                 # Pruebas de aislamiento, regresión y producción
 ├── scripts/               # Backup, restauración y verificación
 ├── deploy/                # Ejemplos systemd y Nginx
@@ -180,6 +182,24 @@ MotoSmart/
 - Las imágenes del escáner se guardan fuera de `static/` y se procesan en una cola persistente. Un reinicio no pierde trabajos pendientes.
 - La exportación y la anonimización de datos personales están disponibles en **Ajustes de cuenta** y por CLI. Las facturas/órdenes se conservan sin datos de contacto por obligación contable. Al anonimizar una cuenta de cliente también se eliminan sus imágenes OCR; la anonimización del personal del taller se limita a su propio taller salvo que se indique `--taller-id`.
 - Ejecuta `flask --app app aplicar-retencion` periódicamente para eliminar tokens vencidos, trabajos OCR terminados (con sus imágenes) y auditoría antigua. El borrado se hace por lotes de `MOTOSMART_RETENCION_LOTE` (5000 por defecto) y se confirma cada lote para no mantener transacciones largas.
+
+## Legal y privacidad
+
+- Las páginas públicas `/legal/privacidad` (Política de Tratamiento de Datos Personales) y `/legal/terminos` (Términos y Condiciones) no requieren sesión. Se enlazan desde la portada, el registro de cliente, la creación de taller, el modal de consentimiento y **Ajustes de cuenta**.
+- Los textos para revisión jurídica están en `docs/legal/` (`01_politica_tratamiento_datos_personales.md`, `02_terminos_y_condiciones.md`, `03_autorizacion_tratamiento_datos.md`, `04_checklist_pendientes_legales.md`). Las páginas HTML equivalentes viven en `templates/legal/` y deben mantenerse sincronizadas con los documentos.
+- La autorización de tratamiento que se acepta en el registro y en el modal de consentimiento está en `services/consentimiento.py` (`VERSION_CONSENTIMIENTO` y `TEXTO_CONSENTIMIENTO`). Cada aceptación guarda versión, texto literal, hash SHA-256, fecha y origen como evidencia. Si cambia el texto, sube la versión y actualiza `docs/legal/03_autorizacion_tratamiento_datos.md`; las cuentas existentes deberán aceptar la nueva versión.
+- La identificación del responsable mostrada en `/legal/*` se configura por entorno (`services/legal.py`). Si algún dato falta, la página muestra «Por publicar»:
+
+  ```powershell
+  $env:MOTOSMART_LEGAL_NAME = 'Razón social'
+  $env:MOTOSMART_LEGAL_NIT = '900.123.456-7'
+  $env:MOTOSMART_LEGAL_ADDRESS = 'Dirección'
+  $env:MOTOSMART_LEGAL_CITY = 'Ciudad'
+  $env:MOTOSMART_LEGAL_EMAIL = 'privacidad@tu-dominio.com'
+  $env:MOTOSMART_LEGAL_UPDATED = 'diciembre de 2026'
+  ```
+
+- Antes de abrir al público, completa los datos del responsable, configura un correo de privacidad monitoreado y haz que un abogado revise los textos. La lista de pendientes está en `docs/legal/04_checklist_pendientes_legales.md`.
 
 ## Paginación y rendimiento
 

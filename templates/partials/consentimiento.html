@@ -1,13 +1,13 @@
 {% macro consentimiento_bloque() -%}
 <div class="consent-box">
   <details>
-    <summary>Leer autorización de tratamiento de datos ({{ version_consentimiento }})</summary>
-    <p class="consent-draft">Borrador pendiente de revisión jurídica y de completar los canales oficiales de atención.</p>
+    <summary>Leer autorización de tratamiento de datos (versión {{ version_consentimiento }})</summary>
     <div class="consent-copy">{{ texto_consentimiento }}</div>
   </details>
+  <p class="consent-links">Consulta la <a href="{{ url_for('legal_privacidad') }}" target="_blank" rel="noopener">Política de Tratamiento de Datos Personales</a> y los <a href="{{ url_for('legal_terminos') }}" target="_blank" rel="noopener">Términos y Condiciones</a>.</p>
   <label class="consent-accept">
     <input type="checkbox" name="acepto_tratamiento" value="true" required>
-    <span>Leí y acepto el tratamiento de mis datos personales descrito arriba.</span>
+    <span>Leí y acepto la autorización de tratamiento de mis datos personales descrita arriba.</span>
   </label>
 </div>
 {%- endmacro %}

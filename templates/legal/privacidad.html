@@ -1,0 +1,142 @@
+{% extends 'legal/base.html' %}
+{% block titulo %}Política de Tratamiento de Datos Personales{% endblock %}
+{% block contenido %}
+<article class="legal-doc">
+  <p class="eyebrow">Legal</p>
+  <h1>Política de Tratamiento de Datos Personales</h1>
+  <p class="legal-meta">
+    {% if responsable.actualizado %}Última actualización: {{ responsable.actualizado }}.{% endif %}
+    Esta política aplica a MotoSmart y a los talleres que usan la plataforma.
+  </p>
+
+  <nav class="legal-toc" aria-label="Contenido de la política">
+    <a href="#responsable">1. Responsable</a>
+    <a href="#marco">2. Marco legal y definiciones</a>
+    <a href="#principios">3. Principios</a>
+    <a href="#datos">4. Datos que tratamos</a>
+    <a href="#finalidades">5. Finalidades</a>
+    <a href="#autorizacion">6. Autorización</a>
+    <a href="#derechos">7. Derechos del titular</a>
+    <a href="#atencion">8. Consultas y reclamos</a>
+    <a href="#encargados">9. Encargados y transferencias</a>
+    <a href="#seguridad">10. Seguridad</a>
+    <a href="#retencion">11. Conservación</a>
+    <a href="#cookies">12. Cookies</a>
+    <a href="#menores">13. Menores de edad</a>
+    <a href="#vigencia">14. Vigencia y cambios</a>
+  </nav>
+
+  <section id="responsable">
+    <h2>1. Responsable del tratamiento</h2>
+    <dl class="legal-identity">
+      <div><dt>Responsable</dt><dd>{{ responsable.nombre }}</dd></div>
+      <div><dt>NIT</dt><dd>{{ responsable.nit or 'Por publicar' }}</dd></div>
+      <div><dt>Domicilio</dt><dd>{{ responsable.domicilio or 'Por publicar' }}</dd></div>
+      <div><dt>Correo de privacidad</dt><dd>
+        {% if responsable.email %}<a href="mailto:{{ responsable.email }}">{{ responsable.email }}</a>{% else %}Por publicar{% endif %}
+      </dd></div>
+    </dl>
+    <p>MotoSmart es una plataforma de gestión para talleres de motocicletas. Cada taller usa su propio espacio de trabajo y trata los datos de sus clientes y motocicletas para prestar sus servicios; MotoSmart trata esos datos para operar la plataforma. Frente al titular, MotoSmart y el taller seleccionado actúan bajo responsabilidad compartida en las finalidades descritas en esta política.</p>
+  </section>
+
+  <section id="marco">
+    <h2>2. Marco legal y definiciones</h2>
+    <p>Esta política se rige por la Ley 1581 de 2012, el Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015) y las demás normas e instrucciones de la Superintendencia de Industria y Comercio (SIC) sobre protección de datos personales.</p>
+    <ul>
+      <li><strong>Titular:</strong> persona natural cuyos datos personales son tratados.</li>
+      <li><strong>Responsable:</strong> quien decide sobre el tratamiento de los datos.</li>
+      <li><strong>Encargado:</strong> quien trata los datos por cuenta del responsable.</li>
+      <li><strong>Autorización:</strong> consentimiento libre, previo, expreso e informado del titular.</li>
+      <li><strong>Dato sensible:</strong> información cuya divulgación puede afectar la intimidad del titular o generar discriminación.</li>
+    </ul>
+  </section>
+
+  <section id="principios">
+    <h2>3. Principios</h2>
+    <p>El tratamiento se realiza conforme a los principios de legalidad, finalidad, libertad, veracidad o calidad, transparencia, acceso y circulación restringida, seguridad y confidencialidad. Los datos se usan solo para las finalidades informadas y se conservan únicamente durante el tiempo necesario.</p>
+  </section>
+
+  <section id="datos">
+    <h2>4. Datos que tratamos</h2>
+    <ul>
+      <li><strong>Identificación y contacto:</strong> nombre, correo electrónico, teléfono y taller al que pertenece la cuenta.</li>
+      <li><strong>Credenciales:</strong> contraseña almacenada mediante funciones de hash y estado de verificación del correo.</li>
+      <li><strong>Taller y equipo:</strong> nombre del taller, ciudad, teléfono, titulares, mecánicos y roles.</li>
+      <li><strong>Motos y servicios:</strong> placa, marca, modelo, tecnología, diagnósticos, revisiones mecánicas, citas, órdenes de servicio, repuestos e inventario.</li>
+      <li><strong>Facturación:</strong> conceptos, montos, impuestos y estados de las facturas emitidas por el taller.</li>
+      <li><strong>Imágenes de escáner:</strong> fotografías cargadas para lectura OCR de códigos de diagnóstico, almacenadas fuera de las carpetas públicas.</li>
+      <li><strong>Evidencia de autorización:</strong> versión del texto aceptado, huella digital, fecha y origen de la aceptación.</li>
+      <li><strong>Registros técnicos:</strong> dirección IP, eventos de seguridad y auditoría de cambios sensibles.</li>
+    </ul>
+    <p>MotoSmart no solicita datos sensibles ni datos financieros completos. Si un taller o un usuario incluye información adicional en observaciones o descripciones, esa información se trata bajo su responsabilidad y para la finalidad del servicio.</p>
+  </section>
+
+  <section id="finalidades">
+    <h2>5. Finalidades</h2>
+    <ul>
+      <li>Crear y administrar cuentas, autenticar sesiones y verificar la identidad y el correo electrónico.</li>
+      <li>Prestar el servicio: registrar motos, agendar citas, procesar diagnósticos, gestionar órdenes, inventario y facturación.</li>
+      <li>Enviar comunicaciones transaccionales: verificación de correo, recuperación de contraseña, cambios de estado de órdenes y confirmación de cambio de taller.</li>
+      <li>Prevenir fraude, aplicar límites de uso, mantener la seguridad y registrar auditoría de las operaciones sensibles.</li>
+      <li>Cumplir obligaciones legales y atender requerimientos de autoridades competentes.</li>
+    </ul>
+    <p>Los datos no se usan para publicidad ajena al servicio ni se venden a terceros.</p>
+  </section>
+
+  <section id="autorizacion">
+    <h2>6. Autorización</h2>
+    <p>El titular autoriza el tratamiento de forma libre, previa, expresa e informada al marcar la casilla correspondiente en el registro o al aceptar la autorización cuando la plataforma se lo solicite. La plataforma conserva evidencia de la versión del texto aceptado, su huella digital, la fecha y el origen de la aceptación. La autorización no se exige para datos de naturaleza pública ni en los demás casos previstos en el artículo 10 de la Ley 1581 de 2012.</p>
+  </section>
+
+  <section id="derechos">
+    <h2>7. Derechos del titular</h2>
+    <p>Como titular, usted puede:</p>
+    <ul>
+      <li>Conocer, actualizar y rectificar sus datos personales.</li>
+      <li>Solicitar prueba de la autorización otorgada.</li>
+      <li>Ser informado sobre el uso que se ha dado a sus datos.</li>
+      <li>Presentar quejas ante la Superintendencia de Industria y Comercio por infracciones a la ley.</li>
+      <li>Revocar la autorización y solicitar la supresión de sus datos, cuando no exista un deber legal o contractual de conservarlos.</li>
+      <li>Acceder de forma gratuita a sus datos personales.</li>
+    </ul>
+  </section>
+
+  <section id="atencion">
+    <h2>8. Consultas y reclamos</h2>
+    <p>El titular puede ejercer sus derechos a través del correo de privacidad indicado en la sección 1 o de los canales de atención del taller correspondiente. También puede descargar una copia de sus datos en formato JSON o solicitar la eliminación de su cuenta desde los ajustes de MotoSmart.</p>
+    <p>Las consultas se atienden en un máximo de diez (10) días hábiles, prorrogables por cinco (5) días hábiles más, y los reclamos en un máximo de quince (15) días hábiles, prorrogables por ocho (8) días hábiles más, conforme a los artículos 14 y 15 de la Ley 1581 de 2012. La solicitud debe permitir identificar al titular y describir con claridad los hechos y la petición.</p>
+    <p>La eliminación de la cuenta desactiva el usuario y anonimiza sus datos de contacto. Las facturas y órdenes se conservan sin datos personales por obligaciones contables y legales.</p>
+  </section>
+
+  <section id="encargados">
+    <h2>9. Encargados y transferencias</h2>
+    <p>Para operar la plataforma podemos apoyarnos en proveedores de alojamiento en la nube, envío de correo electrónico, respaldo y procesamiento técnico. Estos proveedores tratan la información por cuenta de MotoSmart o del taller, únicamente para las finalidades descritas, y pueden estar ubicados fuera de Colombia, en cuyo caso se aplican las garantías y condiciones exigidas por la ley para las transferencias internacionales. La plataforma no vende ni cede datos personales a terceros con fines publicitarios.</p>
+  </section>
+
+  <section id="seguridad">
+    <h2>10. Seguridad</h2>
+    <p>Aplicamos medidas técnicas y organizativas razonables para proteger la información: cifrado en tránsito con HTTPS, almacenamiento de contraseñas con hash, control de acceso por taller y por rol, registro de auditoría de operaciones sensibles, límites de intentos en autenticación, respaldos y separación entre los datos de cada taller. Ningún sistema es completamente inmune a incidentes; si se presenta uno relevante, se gestionará conforme a la ley y se informará a los titulares afectados cuando corresponda.</p>
+  </section>
+
+  <section id="retencion">
+    <h2>11. Conservación</h2>
+    <p>Los datos se conservan mientras la cuenta esté activa y durante los plazos necesarios para cumplir obligaciones legales o contractuales. La plataforma aplica políticas de retención para eliminar tokens vencidos, trabajos OCR terminados, imágenes asociadas y registros de auditoría antiguos. Las facturas y órdenes se conservan en los términos legales aplicables, sin datos de contacto tras la anonimización.</p>
+  </section>
+
+  <section id="cookies">
+    <h2>12. Cookies</h2>
+    <p>La plataforma utiliza únicamente cookies técnicas necesarias para mantener la sesión y proteger las solicitudes contra falsificación (CSRF). Estas cookies son HttpOnly y SameSite=Strict en producción. No se usan cookies publicitarias ni de terceros con fines de seguimiento.</p>
+  </section>
+
+  <section id="menores">
+    <h2>13. Menores de edad</h2>
+    <p>El servicio está dirigido a personas mayores de edad. MotoSmart no recolecta de forma intencional datos de niños, niñas o adolescentes; si detecta una cuenta de un menor, procederá a su cierre conforme a la ley.</p>
+  </section>
+
+  <section id="vigencia">
+    <h2>14. Vigencia y cambios</h2>
+    <p>Esta política rige desde su publicación en la plataforma. Cuando se modifique de forma sustancial, se informará a los titulares y podrá solicitarse una nueva aceptación; la versión aceptada quedará registrada como evidencia. El Registro Nacional de Bases de Datos (RNBD) se actualizará ante la Superintendencia de Industria y Comercio cuando resulte aplicable.</p>
+    <p>Para asuntos de privacidad, escríbanos al correo indicado en la sección 1.</p>
+  </section>
+</article>
+{% endblock %}

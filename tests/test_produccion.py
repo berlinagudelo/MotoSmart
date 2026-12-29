@@ -40,6 +40,7 @@ from modelo.taller import Taller
 from modelo.trabajo_ocr import TrabajoOCR
 from modelo.usuario import Usuario
 from services import seguridad
+from services.consentimiento import TEXTO_CONSENTIMIENTO, VERSION_CONSENTIMIENTO
 from services.ocr_queue import procesar_trabajo, reclamar_trabajo
 from services.privacidad import anonimizar_usuario, aplicar_retencion
 
@@ -124,7 +125,9 @@ class ConsentimientoTratamientoTests(BaseProduccionTests):
             )
             self.assertEqual(cliente.taller_id, taller_id)
             self.assertEqual(len(cliente.texto_hash), 64)
-            self.assertIn('BORRADOR PARA REVISIÓN JURÍDICA', cliente.texto)
+            self.assertEqual(cliente.version, '1.0')
+            self.assertIn('Autorización para el tratamiento de datos personales', cliente.texto)
+            self.assertNotIn('BORRADOR', cliente.texto)
             self.assertEqual(cliente.origen, 'registro_cliente')
             self.assertEqual(
                 ConsentimientoTratamiento.query.filter_by(
@@ -203,6 +206,63 @@ class ConsentimientoTratamientoTests(BaseProduccionTests):
             'taller_id': self.client.get('/talleres').get_json()[0]['id'],
         })
         self.assertEqual(cliente.status_code, 400, cliente.get_json())
+
+
+class PaginasLegalesTests(BaseProduccionTests):
+    CLAVES_LEGALES = (
+        'MOTOSMART_LEGAL_NAME',
+        'MOTOSMART_LEGAL_NIT',
+        'MOTOSMART_LEGAL_ADDRESS',
+        'MOTOSMART_LEGAL_CITY',
+        'MOTOSMART_LEGAL_EMAIL',
+        'MOTOSMART_LEGAL_UPDATED',
+    )
+
+    def test_paginas_publicas_sin_datos_configurados(self):
+        entorno = {clave: '' for clave in self.CLAVES_LEGALES}
+        with patch.dict(os.environ, entorno):
+            privacidad = self.client.get('/legal/privacidad')
+            terminos = self.client.get('/legal/terminos')
+        self.assertEqual(privacidad.status_code, 200)
+        self.assertEqual(terminos.status_code, 200)
+        html_privacidad = privacidad.get_data(as_text=True)
+        html_terminos = terminos.get_data(as_text=True)
+        self.assertIn('Política de Tratamiento de Datos Personales', html_privacidad)
+        self.assertIn('Términos y Condiciones', html_terminos)
+        self.assertIn('Por publicar', html_privacidad)
+        self.assertIn('Por publicar', html_terminos)
+        self.assertNotIn('Borrador', html_privacidad)
+        self.assertNotIn('Borrador', html_terminos)
+
+    def test_paginas_muestran_identidad_del_responsable_configurada(self):
+        entorno = {
+            'MOTOSMART_LEGAL_NAME': 'MotoSmart S.A.S.',
+            'MOTOSMART_LEGAL_NIT': '900.123.456-7',
+            'MOTOSMART_LEGAL_ADDRESS': 'Calle 10 # 20-30',
+            'MOTOSMART_LEGAL_CITY': 'Medellín',
+            'MOTOSMART_LEGAL_EMAIL': 'privacidad@motorsmart.example',
+            'MOTOSMART_LEGAL_UPDATED': 'diciembre de 2026',
+        }
+        with patch.dict(os.environ, entorno):
+            privacidad = self.client.get('/legal/privacidad').get_data(as_text=True)
+            terminos = self.client.get('/legal/terminos').get_data(as_text=True)
+        for html in (privacidad, terminos):
+            self.assertIn('MotoSmart S.A.S.', html)
+            self.assertIn('900.123.456-7', html)
+            self.assertIn('Calle 10 # 20-30, Medellín', html)
+            self.assertIn('privacidad@motorsmart.example', html)
+            self.assertIn('diciembre de 2026', html)
+            self.assertNotIn('Por publicar', html)
+
+    def test_portada_y_consentimiento_enlazan_textos_legales_vigentes(self):
+        portada = self.client.get('/').get_data(as_text=True)
+        self.assertIn('/legal/privacidad', portada)
+        self.assertIn('/legal/terminos', portada)
+        self.assertIn('versión 1.0', portada)
+        self.assertNotIn('Borrador', portada)
+        self.assertEqual(VERSION_CONSENTIMIENTO, '1.0')
+        self.assertIn('Autorización para el tratamiento de datos personales', TEXTO_CONSENTIMIENTO)
+        self.assertNotIn('borrador', TEXTO_CONSENTIMIENTO.lower())
 
 
 class SesionCookieTests(BaseProduccionTests):

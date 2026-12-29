@@ -1,0 +1,111 @@
+{% extends 'legal/base.html' %}
+{% block titulo %}Términos y Condiciones{% endblock %}
+{% block contenido %}
+<article class="legal-doc">
+  <p class="eyebrow">Legal</p>
+  <h1>Términos y Condiciones</h1>
+  <p class="legal-meta">
+    {% if responsable.actualizado %}Última actualización: {{ responsable.actualizado }}.{% endif %}
+    Al crear una cuenta o usar MotoSmart aceptas estos términos y la Política de Tratamiento de Datos Personales.
+  </p>
+
+  <nav class="legal-toc" aria-label="Contenido de los términos">
+    <a href="#identificacion">1. Identificación</a>
+    <a href="#objeto">2. Objeto y aceptación</a>
+    <a href="#cuentas">3. Cuentas y roles</a>
+    <a href="#registro">4. Registro y verificación</a>
+    <a href="#uso">5. Uso aceptable</a>
+    <a href="#informacion">6. Información del servicio</a>
+    <a href="#facturacion">7. Facturación</a>
+    <a href="#disponibilidad">8. Disponibilidad y cambios</a>
+    <a href="#propiedad">9. Propiedad intelectual</a>
+    <a href="#datos">10. Datos personales</a>
+    <a href="#responsabilidad">11. Responsabilidad</a>
+    <a href="#terminacion">12. Suspensión y terminación</a>
+    <a href="#modificaciones">13. Modificaciones</a>
+    <a href="#ley">14. Ley aplicable y contacto</a>
+  </nav>
+
+  <section id="identificacion">
+    <h2>1. Identificación</h2>
+    <dl class="legal-identity">
+      <div><dt>Titular de la plataforma</dt><dd>{{ responsable.nombre }}</dd></div>
+      <div><dt>NIT</dt><dd>{{ responsable.nit or 'Por publicar' }}</dd></div>
+      <div><dt>Domicilio</dt><dd>{{ responsable.domicilio or 'Por publicar' }}</dd></div>
+      <div><dt>Correo de contacto</dt><dd>
+        {% if responsable.email %}<a href="mailto:{{ responsable.email }}">{{ responsable.email }}</a>{% else %}Por publicar{% endif %}
+      </dd></div>
+    </dl>
+  </section>
+
+  <section id="objeto">
+    <h2>2. Objeto y aceptación</h2>
+    <p>MotoSmart es una plataforma tecnológica que permite a talleres de motocicletas y a sus clientes registrar motos, agendar citas, documentar diagnósticos, gestionar órdenes de servicio, inventario y facturación. Estos términos regulan el acceso y uso del servicio. Al crear una cuenta, marcar la aceptación o utilizar la plataforma, el usuario acepta estos términos y la Política de Tratamiento de Datos Personales.</p>
+  </section>
+
+  <section id="cuentas">
+    <h2>3. Cuentas y roles</h2>
+    <ul>
+      <li><strong>Cliente:</strong> consulta sus motos, diagnósticos, citas, órdenes y facturas, y puede solicitar cambio de taller.</li>
+      <li><strong>Mecánico:</strong> registra y atiende motos, diagnósticos, citas, inventario, órdenes y facturación dentro de su taller.</li>
+      <li><strong>Titular o administrador del taller:</strong> gestiona el taller, su equipo y su información.</li>
+    </ul>
+    <p>Cada cuenta es personal e intransferible. El usuario se compromete a proporcionar información veraz y a mantener la confidencialidad de su contraseña. Cada taller administra su propio espacio de trabajo; MotoSmart no interviene en la relación comercial, técnica ni laboral entre el taller y sus clientes o empleados.</p>
+  </section>
+
+  <section id="registro">
+    <h2>4. Registro y verificación</h2>
+    <p>Para crear una cuenta se requiere un correo electrónico válido y la aceptación de la autorización de tratamiento de datos. En producción la cuenta se activa o completa tras verificar el correo electrónico. El servicio está dirigido a mayores de edad. Una persona puede solicitar la eliminación de su cuenta desde los ajustes de la plataforma.</p>
+  </section>
+
+  <section id="uso">
+    <h2>5. Uso aceptable</h2>
+    <p>El usuario se obliga a no: suplantar a otra persona; acceder o intentar acceder a información de otros talleres o usuarios; vulnerar la seguridad o los límites de uso; cargar contenido ilícito, ofensivo o que infrinja derechos de terceros; ni automatizar extracciones masivas de datos sin autorización escrita de MotoSmart.</p>
+  </section>
+
+  <section id="informacion">
+    <h2>6. Información del servicio</h2>
+    <p>Los diagnósticos, recomendaciones y estados mostrados en la plataforma son herramientas de apoyo basadas en la información que registran el taller y el usuario. No sustituyen una revisión mecánica profesional ni garantizan el estado de una motocicleta. El taller es responsable de la veracidad de la información que registra, de sus diagnósticos, precios, reparaciones y de la atención que presta a sus clientes.</p>
+  </section>
+
+  <section id="facturacion">
+    <h2>7. Facturación</h2>
+    <p>Los comprobantes y facturas que se generan dentro de la plataforma son emitidos por el taller que presta el servicio. La numeración, el contenido, los impuestos y, cuando corresponda, la facturación electrónica ante la Dirección de Impuestos y Aduanas Nacionales (DIAN) son responsabilidad del taller. MotoSmart ofrece la herramienta de registro, cálculo y descarga del documento; no es el emisor de la factura ni presta el servicio de reparación. Las condiciones económicas del uso de la plataforma, si las hay, se informarán por los canales oficiales.</p>
+  </section>
+
+  <section id="disponibilidad">
+    <h2>8. Disponibilidad y cambios</h2>
+    <p>MotoSmart procura mantener el servicio disponible y seguro, pero no garantiza la ausencia total de interrupciones o errores. Podrán realizarse mantenimientos programados o correctivos y actualizaciones funcionales, procurando minimizar el impacto. Algunas funciones dependen de proveedores de infraestructura, correo o terceros ajenos a MotoSmart.</p>
+  </section>
+
+  <section id="propiedad">
+    <h2>9. Propiedad intelectual</h2>
+    <p>El software, la marca, el diseño, los textos y demás elementos de la plataforma pertenecen a MotoSmart o a sus licenciantes y están protegidos por la ley. La información que cargan los talleres y los usuarios es de su titularidad; el usuario conserva sus derechos sobre ella y autoriza su tratamiento para prestar el servicio.</p>
+  </section>
+
+  <section id="datos">
+    <h2>10. Datos personales</h2>
+    <p>El tratamiento de datos personales se rige por la Política de Tratamiento de Datos Personales, que forma parte integral de estos términos. El titular puede ejercer sus derechos por los canales indicados en esa política y desde los ajustes de su cuenta.</p>
+  </section>
+
+  <section id="responsabilidad">
+    <h2>11. Responsabilidad</h2>
+    <p>En la medida permitida por la ley, MotoSmart no responde por daños indirectos, lucro cesante, pérdida de información causada por terceros o por el uso indebido de las credenciales del usuario, ni por decisiones tomadas con base en información registrada por los talleres. Esta limitación no excluye la responsabilidad por dolo o culpa grave ni los derechos que la ley reconoce a los consumidores.</p>
+  </section>
+
+  <section id="terminacion">
+    <h2>12. Suspensión y terminación</h2>
+    <p>MotoSmart puede suspender o restringir cuentas por incumplimiento de estos términos, riesgos de seguridad o requerimientos legales, informando cuando sea posible. El usuario puede dejar de usar el servicio y eliminar su cuenta desde los ajustes de la plataforma, sin perjuicio de la información que deba conservarse por obligaciones legales o contables.</p>
+  </section>
+
+  <section id="modificaciones">
+    <h2>13. Modificaciones</h2>
+    <p>MotoSmart podrá actualizar estos términos por cambios legales, técnicos o del servicio. La versión vigente se publicará en esta página con su fecha de actualización. El uso continuado del servicio después de una modificación implica su aceptación, salvo que la ley exija una aceptación expresa.</p>
+  </section>
+
+  <section id="ley">
+    <h2>14. Ley aplicable y contacto</h2>
+    <p>Estos términos se rigen por las leyes de la República de Colombia. Las controversias se intentarán resolver de buena fe y, si no es posible, se someterán a los jueces competentes en Colombia. Para consultas sobre estos términos escriba al correo de contacto indicado en la sección 1.</p>
+  </section>
+</article>
+{% endblock %}

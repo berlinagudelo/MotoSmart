@@ -39,6 +39,15 @@ $env:MOTOSMART_PUBLIC_URL = 'http://127.0.0.1:5000'
 # $env:MOTOSMART_RETENCION_CUENTAS_DIAS = '365'
 # $env:MOTOSMART_RETENCION_LOTE = '5000'
 
+# Identificación del responsable en /legal/privacidad y /legal/terminos.
+# Si falta un dato, la página muestra "Por publicar".
+# $env:MOTOSMART_LEGAL_NAME = 'Razón social'
+# $env:MOTOSMART_LEGAL_NIT = '900.123.456-7'
+# $env:MOTOSMART_LEGAL_ADDRESS = 'Dirección'
+# $env:MOTOSMART_LEGAL_CITY = 'Ciudad'
+# $env:MOTOSMART_LEGAL_EMAIL = 'privacidad@tu-dominio.com'
+# $env:MOTOSMART_LEGAL_UPDATED = 'diciembre de 2026'
+
 # Migraciones: en producción ejecuta `alembic upgrade head` y deja esto en false.
 # $env:MOTOSMART_AUTO_MIGRATE = 'false'
 
