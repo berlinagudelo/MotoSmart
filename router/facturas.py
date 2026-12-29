@@ -9,8 +9,9 @@ from sqlalchemy.orm import joinedload
 
 from db import db
 from modelo.clientes import Cliente
-from modelo.factura import Factura
+from modelo.factura import Factura, FacturaLinea
 from modelo.moto import Moto
+from modelo.orden_servicio import OrdenRepuesto, OrdenServicio
 from modelo.taller import Taller
 from services.paginacion import respuesta_paginada
 from services.seguridad import registrar_auditoria
@@ -20,7 +21,13 @@ from services.validacion import cuerpo_json, decimal_campo, entero, fecha_campo,
 
 facturas_bp = Blueprint('facturas', __name__)
 ESTADOS = {'pendiente', 'pagada'}
+TRANSICIONES_ESTADO = {
+    'pendiente': {'pagada'},
+    'pagada': set(),
+    'anulada': set(),
+}
 MAX_MONTO = Decimal('9999999999.99')
+CENTAVOS = Decimal('0.01')
 
 
 def es_mecanico():
@@ -35,8 +42,31 @@ def _puede_editar_facturas():
     return get_jwt().get('rol') == 'admin' or es_titular(usuario_actual())
 
 
+def _dinero(valor):
+    return Decimal(valor or 0).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def serializar_linea(linea):
+    return {
+        'tipo': linea.tipo,
+        'concepto': linea.concepto,
+        'cantidad': str(_dinero(linea.cantidad)),
+        'precio_unitario': str(_dinero(linea.precio_unitario)),
+        'importe': str(_dinero(linea.importe)),
+    }
+
+
 def serializar_factura(factura, incluir_cliente=True):
     moto = factura.moto
+    lineas = [serializar_linea(linea) for linea in factura.lineas]
+    repuestos = sum(
+        (_dinero(linea.importe) for linea in factura.lineas if linea.tipo == 'repuesto'),
+        Decimal('0'),
+    )
+    mano_obra = sum(
+        (_dinero(linea.importe) for linea in factura.lineas if linea.tipo == 'mano_obra'),
+        Decimal('0'),
+    )
     resultado = {
         'id': factura.id,
         'numero': factura.numero,
@@ -46,6 +76,14 @@ def serializar_factura(factura, incluir_cliente=True):
         'iva': str(factura.iva),
         'total': str(factura.total),
         'estado': factura.estado,
+        'orden_id': factura.orden_id,
+        'orden': {
+            'id': factura.orden.id,
+            'numero': factura.orden.numero,
+        } if factura.orden else None,
+        'repuestos_total': str(_dinero(repuestos)),
+        'mano_obra': str(_dinero(mano_obra)),
+        'lineas': lineas,
         'moto': {
             'id': moto.id, 'placa': moto.placa, 'marca': moto.marca, 'modelo': moto.modelo,
         } if moto else None,
@@ -59,7 +97,88 @@ def serializar_factura(factura, incluir_cliente=True):
     return resultado
 
 
+def _totales(subtotal, iva):
+    subtotal = _dinero(subtotal)
+    iva = _dinero(iva)
+    total = _dinero(subtotal * (Decimal('1') + iva / Decimal('100')))
+    if total > MAX_MONTO:
+        raise ValueError('El total de la factura supera el máximo permitido.')
+    return subtotal, iva, total
+
+
+def _estado_valido(data, permitir_anulada):
+    estado = texto(data, 'estado', requerido=False, default='pendiente', maximo=15, lower=True)
+    estados_validos = ESTADOS | ({'anulada'} if permitir_anulada else set())
+    if estado not in estados_validos:
+        raise ValueError('Selecciona un estado válido.')
+    return estado
+
+
+def calcular_lineas_orden(orden):
+    """Congela repuestos y mano de obra con el precio que tenía la orden."""
+    lineas = []
+    for repuesto in orden.repuestos:
+        precio = _dinero(repuesto.precio_unitario)
+        cantidad = Decimal(repuesto.cantidad)
+        nombre = repuesto.item.nombre if repuesto.item else 'Repuesto'
+        lineas.append({
+            'tipo': 'repuesto',
+            'concepto': nombre[:200],
+            'cantidad': _dinero(cantidad),
+            'precio_unitario': precio,
+            'importe': _dinero(precio * cantidad),
+        })
+    mano_obra = _dinero(orden.mano_obra)
+    lineas.append({
+        'tipo': 'mano_obra',
+        'concepto': 'Mano de obra',
+        'cantidad': Decimal('1.00'),
+        'precio_unitario': mano_obra,
+        'importe': mano_obra,
+    })
+    subtotal = _dinero(sum((linea['importe'] for linea in lineas), Decimal('0')))
+    return lineas, subtotal
+
+
+def validar_desde_orden(data, permitir_anulada):
+    orden_id = entero(data, 'orden_id', minimo=1)
+    fecha = fecha_campo(data, 'fecha')
+    iva = decimal_campo(
+        data, 'iva', minimo=Decimal('0'), maximo=Decimal('100'), default=Decimal('19')
+    )
+    estado = _estado_valido(data, permitir_anulada)
+    orden = (
+        OrdenServicio.query
+        .filter_by(id=orden_id, taller_id=taller_actual_id())
+        .options(joinedload(OrdenServicio.repuestos).joinedload(OrdenRepuesto.item))
+        .first()
+    )
+    if not orden:
+        raise ValueError('La orden de servicio seleccionada no existe.')
+    if orden.estado == 'cancelada':
+        raise ValueError('No se puede facturar una orden cancelada.')
+    descripcion = texto(
+        data, 'descripcion', requerido=False, default=orden.descripcion, maximo=500
+    ) or orden.descripcion
+    lineas, subtotal = calcular_lineas_orden(orden)
+    subtotal, iva, total = _totales(subtotal, iva)
+    return {
+        'moto_id': orden.moto_id,
+        'orden_id': orden.id,
+        'fecha': fecha,
+        'descripcion': descripcion,
+        'subtotal': subtotal,
+        'iva': iva,
+        'total': total,
+        'estado': estado,
+        'lineas': lineas,
+    }
+
+
 def validar_datos(data, *, permitir_anulada=False):
+    if data.get('orden_id') not in (None, ''):
+        return validar_desde_orden(data, permitir_anulada)
+
     moto_id = entero(data, 'moto_id', minimo=1)
     fecha = fecha_campo(data, 'fecha')
     subtotal = decimal_campo(data, 'subtotal', minimo=Decimal('0'), maximo=MAX_MONTO)
@@ -67,32 +186,40 @@ def validar_datos(data, *, permitir_anulada=False):
         data, 'iva', minimo=Decimal('0'), maximo=Decimal('100'), default=Decimal('19')
     )
     descripcion = texto(data, 'descripcion', maximo=500)
-    estado = texto(data, 'estado', requerido=False, default='pendiente', maximo=15, lower=True)
-    estados_validos = ESTADOS | ({'anulada'} if permitir_anulada else set())
-    if estado not in estados_validos:
-        raise ValueError('Selecciona un estado válido.')
+    estado = _estado_valido(data, permitir_anulada)
     moto = Moto.query.filter_by(
         id=moto_id, taller_id=taller_actual_id(), transferida=False
     ).first()
     if not moto:
         raise ValueError('La moto seleccionada no existe.')
 
-    subtotal = subtotal.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    iva = iva.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    total = (subtotal * (Decimal('1') + iva / Decimal('100'))).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP
-    )
-    if total > MAX_MONTO:
-        raise ValueError('El total de la factura supera el máximo permitido.')
+    subtotal, iva, total = _totales(subtotal, iva)
     return {
         'moto_id': moto.id,
+        'orden_id': None,
         'fecha': fecha,
         'descripcion': descripcion,
         'subtotal': subtotal,
         'iva': iva,
         'total': total,
         'estado': estado,
+        'lineas': [{
+            'tipo': 'mano_obra',
+            'concepto': descripcion[:200],
+            'cantidad': Decimal('1.00'),
+            'precio_unitario': subtotal,
+            'importe': subtotal,
+        }],
     }
+
+
+def aplicar_datos(factura, datos):
+    lineas = datos.pop('lineas')
+    for campo, valor in datos.items():
+        setattr(factura, campo, valor)
+    factura.lineas.clear()
+    for linea in lineas:
+        factura.lineas.append(FacturaLinea(**linea))
 
 
 def factura_permitida(factura):
@@ -125,22 +252,38 @@ def texto_pdf(valor):
 def generar_pdf_factura(factura):
     moto = factura.moto
     cliente = moto.cliente if moto else None
+    estados = {'pendiente': 'Pendiente', 'pagada': 'Pagada', 'anulada': 'Anulada'}
     lineas = [
         'MotoSmart - Factura de servicio',
         f'Factura: {factura.numero}',
         f'Fecha: {factura.fecha.isoformat()}',
         f'Cliente: {cliente.nombre if cliente else "-"}',
         f'Moto: {moto.marca} {moto.modelo} - {moto.placa}' if moto else 'Moto: -',
-        f'Servicio: {factura.descripcion}',
-        f'Subtotal: COP {factura.subtotal}',
-        f'IVA: {factura.iva}%',
-        f'Total: COP {factura.total}',
-        f'Estado: {factura.estado.capitalize()}',
     ]
-    contenido = ['BT', '/F1 12 Tf', '50 760 Td']
+    if factura.orden:
+        lineas.append(f'Orden: {factura.orden.numero}')
+    lineas.append(f'Servicio: {factura.descripcion}')
+    lineas.append('Detalle')
+    if factura.lineas:
+        for linea in factura.lineas:
+            cantidad = _dinero(linea.cantidad)
+            cantidad_txt = str(int(cantidad)) if cantidad == cantidad.to_integral() else str(cantidad)
+            lineas.append(
+                f'{linea.concepto}  x{cantidad_txt}  '
+                f'COP {_dinero(linea.precio_unitario)}  =  COP {_dinero(linea.importe)}'
+            )
+    else:
+        lineas.append(f'Servicio  COP {_dinero(factura.subtotal)}')
+    lineas.extend([
+        f'Subtotal: COP {_dinero(factura.subtotal)}',
+        f'IVA: {factura.iva}%',
+        f'Total: COP {_dinero(factura.total)}',
+        f'Estado: {estados.get(factura.estado, factura.estado)}',
+    ])
+    contenido = ['BT', '/F1 11 Tf', '50 760 Td']
     for indice, linea in enumerate(lineas):
         if indice:
-            contenido.append('0 -24 Td')
+            contenido.append('0 -16 Td')
         contenido.append(f'({texto_pdf(linea)}) Tj')
     contenido.append('ET')
     stream = '\n'.join(contenido).encode('latin-1', 'replace')
@@ -173,7 +316,11 @@ def _consulta_facturas(taller_id):
     return (
         Factura.query
         .filter_by(taller_id=taller_id)
-        .options(joinedload(Factura.moto).joinedload(Moto.cliente))
+        .options(
+            joinedload(Factura.moto).joinedload(Moto.cliente),
+            joinedload(Factura.orden),
+            joinedload(Factura.lineas),
+        )
         .order_by(Factura.fecha.desc(), Factura.id.desc())
     )
 
@@ -204,7 +351,11 @@ def listar_mis_facturas():
         .filter_by(taller_id=usuario.taller_id)
         .join(Moto)
         .filter(Moto.cliente_id == cliente.id)
-        .options(joinedload(Factura.moto).joinedload(Moto.cliente))
+        .options(
+            joinedload(Factura.moto).joinedload(Moto.cliente),
+            joinedload(Factura.orden),
+            joinedload(Factura.lineas),
+        )
         .order_by(Factura.fecha.desc(), Factura.id.desc())
     )
     return respuesta_paginada(
@@ -261,8 +412,8 @@ def crear_factura():
         secuencia=secuencia,
         taller_id=taller_id,
         clave_idempotencia=clave,
-        **datos,
     )
+    aplicar_datos(factura, datos)
     db.session.add(factura)
     try:
         db.session.flush()
@@ -302,8 +453,7 @@ def actualizar_factura(factura_id):
     except ValueError as error:
         return jsonify({'error': str(error)}), 400
     antes = serializar_factura(factura)
-    for campo, valor in datos.items():
-        setattr(factura, campo, valor)
+    aplicar_datos(factura, datos)
     try:
         registrar_auditoria(
             'factura', factura.id, 'actualizar',
@@ -347,6 +497,47 @@ def eliminar_factura(factura_id):
     )
     db.session.commit()
     return jsonify({'mensaje': 'Factura anulada. El registro se conserva para auditoría.'})
+
+
+@facturas_bp.route('/facturas/<int:factura_id>/estado', methods=['PUT', 'PATCH'])
+@jwt_required()
+def actualizar_estado_factura(factura_id):
+    if not _puede_gestionar_facturas():
+        return jsonify({'error': 'Solo mecánicos pueden actualizar facturas.'}), 403
+    if not _puede_editar_facturas():
+        return jsonify({
+            'error': 'Solo el titular del taller puede cambiar el estado de una factura.'
+        }), 403
+    try:
+        estado = texto(cuerpo_json(), 'estado', maximo=15, lower=True)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    if estado not in ('pendiente', 'pagada'):
+        return jsonify({'error': 'El estado solo puede ser pendiente o pagada.'}), 400
+    factura = Factura.query.filter_by(
+        id=factura_id, taller_id=taller_actual_id()
+    ).first()
+    if not factura:
+        return jsonify({'error': 'Factura no encontrada.'}), 404
+    if factura.estado == 'anulada':
+        return jsonify({'error': 'Una factura anulada no se puede reabrir.'}), 409
+    if estado == factura.estado:
+        return jsonify({
+            'mensaje': 'La factura ya tiene ese estado.',
+            'factura': serializar_factura(factura),
+        })
+    if estado not in TRANSICIONES_ESTADO.get(factura.estado, set()):
+        return jsonify({'error': 'Ese cambio de estado no está permitido.'}), 409
+    antes = factura.estado
+    factura.estado = estado
+    registrar_auditoria('factura', factura.id, 'cambiar_estado', antes={
+        'estado': antes,
+    }, despues={'estado': estado})
+    db.session.commit()
+    return jsonify({
+        'mensaje': 'Estado de la factura actualizado.',
+        'factura': serializar_factura(factura),
+    })
 
 
 @facturas_bp.route('/facturas/<int:factura_id>/pdf', methods=['GET'])

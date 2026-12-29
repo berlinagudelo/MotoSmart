@@ -63,6 +63,7 @@ class SeguridadNegativaTests(unittest.TestCase):
             'nombre_titular': f'Titular {nombre}',
             'email': email,
             'password': 'clave-segura-123',
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()['token'], response.get_json()['taller']['id']
@@ -74,6 +75,7 @@ class SeguridadNegativaTests(unittest.TestCase):
             'password': 'clave-cliente-123',
             'nombre': 'Cliente QA',
             'taller_id': taller_id,
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         login = self.client.post('/login', json={
@@ -264,6 +266,11 @@ class SeguridadNegativaTests(unittest.TestCase):
         factura = creada.get_json()['factura']
         self.assertEqual(factura['total'], '119.00')
         self.assertEqual(self.client.put(
+            f"/facturas/{factura['id']}/estado", headers=self.headers(owner), json={
+                'estado': 'pendiente',
+            },
+        ).status_code, 409)
+        self.assertEqual(self.client.put(
             f"/facturas/{factura['id']}", headers=self.headers(owner), json={
                 'moto_id': moto_id, 'fecha': fecha, 'descripcion': 'Alterada',
                 'subtotal': '1', 'iva': '0',
@@ -275,6 +282,80 @@ class SeguridadNegativaTests(unittest.TestCase):
 
         with app.app_context():
             self.assertGreater(Auditoria.query.count(), 0)
+
+    def test_factura_de_orden_calcula_repuestos_mano_obra_y_pdf(self):
+        owner, taller_id = self.crear_taller()
+        customer = self.registrar_cliente(taller_id=taller_id)
+        moto_id = self.crear_moto(customer)
+        item = self.client.post('/inventario', headers=self.headers(owner), json={
+            'nombre': 'Filtro premium', 'categoria': 'repuesto', 'unidad': 'unidades',
+            'cantidad': 4, 'stock_minimo': 1, 'precio': '125.50',
+        })
+        self.assertEqual(item.status_code, 201, item.get_json())
+        item_id = item.get_json()['item']['id']
+        orden = self.client.post('/ordenes-servicio', headers=self.headers(owner), json={
+            'moto_id': moto_id,
+            'descripcion': 'Cambio de filtro y ajuste',
+            'mano_obra': '50.00',
+            'repuestos': [{'inventario_id': item_id, 'cantidad': 2}],
+        })
+        self.assertEqual(orden.status_code, 201, orden.get_json())
+        orden_id = orden.get_json()['orden']['id']
+        factura = self.client.post('/facturas', headers=self.headers(owner), json={
+            'orden_id': orden_id,
+            'fecha': datetime.now().strftime('%Y-%m-%d'),
+            'iva': '19',
+        })
+        self.assertEqual(factura.status_code, 201, factura.get_json())
+        datos = factura.get_json()['factura']
+        self.assertEqual(datos['subtotal'], '301.00')
+        self.assertEqual(datos['total'], '358.19')
+        self.assertEqual(datos['repuestos_total'], '251.00')
+        self.assertEqual(datos['mano_obra'], '50.00')
+        self.assertEqual(len(datos['lineas']), 2)
+
+        pdf = self.client.get(
+            f"/facturas/{datos['id']}/pdf", headers=self.headers(owner),
+        )
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf.mimetype, 'application/pdf')
+        self.assertIn(b'%PDF-1.4', pdf.data)
+        self.assertIn(b'Filtro premium', pdf.data)
+        self.assertIn(b'Mano de obra', pdf.data)
+        self.assertIn(b'Subtotal: COP 301.00', pdf.data)
+        self.assertIn(b'Total: COP 358.19', pdf.data)
+        pagada = self.client.put(
+            f"/facturas/{datos['id']}/estado",
+            headers=self.headers(owner), json={'estado': 'pagada'},
+        )
+        self.assertEqual(pagada.status_code, 200, pagada.get_json())
+        self.assertEqual(self.client.put(
+            f"/facturas/{datos['id']}/estado",
+            headers=self.headers(owner), json={'estado': 'pendiente'},
+        ).status_code, 409)
+
+    def test_orden_entregada_es_inmutable(self):
+        owner, taller_id = self.crear_taller()
+        customer = self.registrar_cliente(taller_id=taller_id)
+        moto_id = self.crear_moto(customer)
+        orden = self.client.post('/ordenes-servicio', headers=self.headers(owner), json={
+            'moto_id': moto_id, 'descripcion': 'Servicio entregado', 'mano_obra': '20',
+        })
+        self.assertEqual(orden.status_code, 201, orden.get_json())
+        orden_id = orden.get_json()['orden']['id']
+        entregada = self.client.put(
+            f'/ordenes-servicio/{orden_id}/estado',
+            headers=self.headers(owner), json={'estado': 'entregada'},
+        )
+        self.assertEqual(entregada.status_code, 200, entregada.get_json())
+        self.assertEqual(self.client.put(
+            f'/ordenes-servicio/{orden_id}/estado',
+            headers=self.headers(owner), json={'estado': 'reparacion'},
+        ).status_code, 409)
+        self.assertEqual(self.client.patch(
+            f'/ordenes-servicio/{orden_id}',
+            headers=self.headers(owner), json={'mano_obra': '40'},
+        ).status_code, 409)
 
     def test_mecanico_no_titular_no_edita_facturas(self):
         owner, taller_id = self.crear_taller()
@@ -295,6 +376,12 @@ class SeguridadNegativaTests(unittest.TestCase):
         })
         self.assertEqual(login.status_code, 200, login.get_json())
         mecanico = login.get_json()['token']
+        aceptado = self.client.post(
+            '/mi-cuenta/consentimiento',
+            headers=self.headers(mecanico),
+            json={'acepto_tratamiento': True},
+        )
+        self.assertEqual(aceptado.status_code, 200, aceptado.get_json())
         self.assertEqual(self.client.put(
             f"/facturas/{factura['id']}", headers=self.headers(mecanico), json={
                 'moto_id': moto_id, 'fecha': fecha, 'descripcion': 'Alterada',
@@ -569,6 +656,12 @@ class SeguridadNegativaTests(unittest.TestCase):
         })
         self.assertEqual(login.status_code, 200, login.get_json())
         admin = login.get_json()['token']
+        aceptado = self.client.post(
+            '/mi-cuenta/consentimiento',
+            headers=self.headers(admin),
+            json={'acepto_tratamiento': True},
+        )
+        self.assertEqual(aceptado.status_code, 200, aceptado.get_json())
         creado = self.client.post('/inventario', headers=self.headers(admin), json={
             'nombre': 'Cadena', 'categoria': 'repuesto', 'unidad': 'unidades',
             'cantidad': 2, 'stock_minimo': 0,

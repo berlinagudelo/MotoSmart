@@ -21,6 +21,11 @@ from services.ocr_queue import (
     iniciar_trabajador_en_hilo,
     limpiar_trabajos,
 )
+from services.consentimiento import (
+    TEXTO_CONSENTIMIENTO,
+    VERSION_CONSENTIMIENTO,
+    tiene_consentimiento_vigente,
+)
 from services.privacidad import (
     ErrorPrivacidad,
     anonimizar_usuario,
@@ -184,6 +189,14 @@ if os.environ.get('MOTOSMART_TRUST_PROXY', '').strip().lower() in ('1', 'true', 
 jwt = JWTManager(app)
 
 
+@app.context_processor
+def contexto_consentimiento():
+    return {
+        'texto_consentimiento': TEXTO_CONSENTIMIENTO,
+        'version_consentimiento': VERSION_CONSENTIMIENTO,
+    }
+
+
 @jwt.token_in_blocklist_loader
 def token_revocado(jwt_header, jwt_payload):
     """Invalida tokens de cuentas eliminadas, desactivadas o con versión antigua."""
@@ -196,6 +209,33 @@ def token_revocado(jwt_header, jwt_payload):
     if usuario is None or not usuario.activo:
         return True
     return int(jwt_payload.get('tv', -1)) != int(usuario.token_version or 0)
+
+
+@jwt.token_verification_loader
+def consentimiento_token_valido(_jwt_header, jwt_payload):
+    """Permite solo gestionar consentimiento/derechos mientras falte aceptación."""
+    if request.path in ('/sesion', '/logout'):
+        return True
+    if request.path == '/mi-cuenta/consentimiento' and request.method == 'POST':
+        return True
+    if request.path == '/mi-cuenta/exportar' and request.method == 'GET':
+        return True
+    if request.path == '/mi-cuenta' and request.method in ('GET', 'DELETE'):
+        return True
+    try:
+        usuario_id = int(jwt_payload.get('sub'))
+    except (TypeError, ValueError):
+        return False
+    usuario = db.session.get(Usuario, usuario_id)
+    return tiene_consentimiento_vigente(usuario)
+
+
+@jwt.token_verification_failed_loader
+def consentimiento_requerido(_jwt_header, _jwt_payload):
+    return jsonify({
+        'error': 'Debes revisar y aceptar el tratamiento de datos para continuar.',
+        'requiere_consentimiento': True,
+    }), 428
 
 
 @jwt.unauthorized_loader
@@ -397,10 +437,32 @@ def _migrar_esquema():
     _agregar_columna('usuarios', 'token_version', 'INTEGER NOT NULL', '0')
     _agregar_columna('usuarios', 'email_verificado', 'BOOLEAN NOT NULL', 'TRUE')
     _agregar_columna('usuarios', 'activo', 'BOOLEAN NOT NULL', 'TRUE')
+    _agregar_columna('registros_pendientes', 'datos', 'TEXT')
     _agregar_columna('facturas', 'secuencia', 'INTEGER')
     _agregar_columna('facturas', 'clave_idempotencia', 'VARCHAR(64)')
+    _agregar_columna('facturas', 'orden_id', 'INTEGER')
     _agregar_columna('ordenes_servicio', 'secuencia', 'INTEGER')
     _agregar_columna('ordenes_servicio', 'clave_idempotencia', 'VARCHAR(64)')
+    _agregar_columna('inventario', 'precio', 'NUMERIC(12, 2) NOT NULL', '0')
+    _agregar_columna('ordenes_servicio', 'mano_obra', 'NUMERIC(12, 2) NOT NULL', '0')
+    _agregar_columna(
+        'ordenes_repuestos', 'precio_unitario', 'NUMERIC(12, 2) NOT NULL', '0'
+    )
+
+    if db.engine.dialect.name == 'postgresql':
+        claves_factura = inspect(db.engine).get_foreign_keys('facturas')
+        tiene_fk_orden = any(
+            clave['constrained_columns'] == ['orden_id']
+            and clave['referred_table'] == 'ordenes_servicio'
+            for clave in claves_factura
+        )
+        if not tiene_fk_orden:
+            db.session.execute(text(
+                'ALTER TABLE facturas '
+                'ADD CONSTRAINT fk_facturas_orden_id_ordenes_servicio '
+                'FOREIGN KEY (orden_id) REFERENCES ordenes_servicio (id) ON DELETE RESTRICT'
+            ))
+            db.session.commit()
 
     if db.engine.dialect.name == 'postgresql':
         for tabla, columna in (
@@ -453,6 +515,7 @@ def _migrar_esquema():
         ('ix_diagnosticos_moto_id', 'diagnosticos', 'moto_id', False),
         ('ix_diagnosticos_moto_fecha', 'diagnosticos', 'moto_id, fecha', False),
         ('ix_facturas_moto_id', 'facturas', 'moto_id', False),
+        ('ix_facturas_orden_id', 'facturas', 'orden_id', False),
         ('ix_facturas_taller_fecha', 'facturas', 'taller_id, fecha', False),
         ('ix_facturas_taller_estado', 'facturas', 'taller_id, estado', False),
         ('ix_facturas_taller_secuencia', 'facturas', 'taller_id, secuencia', True),
@@ -496,12 +559,15 @@ def inicializar_base():
         'usuarios': {'taller_id', 'nombre', 'token_version', 'activo'},
         'clientes': {'taller_id'},
         'motos': {'taller_id', 'transferida', 'cliente_id'},
-        'inventario': {'taller_id'},
+        'inventario': {'taller_id', 'precio'},
         'diagnosticos': {'taller_id', 'moto_id'},
         'citas': {'taller_id', 'moto_id'},
-        'facturas': {'taller_id', 'moto_id', 'secuencia'},
-        'ordenes_servicio': {'taller_id', 'moto_id', 'secuencia'},
-        'ordenes_repuestos': {'orden_id', 'inventario_id'},
+        'facturas': {'taller_id', 'moto_id', 'secuencia', 'orden_id'},
+        'facturas_lineas': {
+            'factura_id', 'tipo', 'concepto', 'cantidad', 'precio_unitario', 'importe',
+        },
+        'ordenes_servicio': {'taller_id', 'moto_id', 'secuencia', 'mano_obra'},
+        'ordenes_repuestos': {'orden_id', 'inventario_id', 'precio_unitario'},
         'registros_pendientes': {'tipo', 'taller_id', 'taller_origen_id'},
         'auditoria': {'entidad', 'accion'},
     }
@@ -521,6 +587,25 @@ def inicializar_base():
             'La tabla motos necesita el índice multi-taller actualizado. '
             'Ejecuta el reinicio autorizado: flask --app app reiniciar-base-talleres --confirmar'
         )
+
+
+def aplicar_migraciones():
+    """Aplica las revisiones Alembic antes del arranque local."""
+    from alembic import command
+    from alembic.config import Config
+
+    configuracion = Config(os.path.join(os.path.dirname(__file__), 'alembic.ini'))
+    with app.app_context():
+        tablas = set(inspect(db.engine).get_table_names())
+        versionado = (
+            db.session.execute(text('SELECT 1 FROM alembic_version LIMIT 1')).first()
+            if 'alembic_version' in tablas else None
+        )
+        if 'talleres' in tablas and not versionado:
+            inicializar_base()
+            command.stamp(configuracion, 'head')
+            return
+    command.upgrade(configuracion, 'head')
 
 
 @click.command('reiniciar-base-talleres')
@@ -703,6 +788,7 @@ app.cli.add_command(anonimizar_usuario_cli)
 
 if __name__ == '__main__':
     if app.config.get('MOTOSMART_AUTO_MIGRATE'):
+        aplicar_migraciones()
         with app.app_context():
             inicializar_base()
         if app.config.get('MOTOSMART_OCR_INLINE_WORKER'):

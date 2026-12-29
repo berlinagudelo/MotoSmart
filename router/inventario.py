@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from flask import Blueprint, jsonify
 from flask_jwt_extended import get_jwt, jwt_required
 from sqlalchemy.exc import IntegrityError
@@ -8,7 +10,7 @@ from modelo.orden_servicio import OrdenRepuesto
 from services.paginacion import respuesta_paginada
 from services.seguridad import registrar_auditoria
 from services.tenencia import es_titular, taller_actual_id, usuario_actual
-from services.validacion import cuerpo_json, entero, texto
+from services.validacion import cuerpo_json, decimal_campo, entero, texto
 
 
 inventario_bp = Blueprint('inventario', __name__)
@@ -31,6 +33,7 @@ def serializar_item(item):
         'unidad': item.unidad,
         'cantidad': item.cantidad,
         'stock_minimo': item.stock_minimo,
+        'precio': str(item.precio),
         'proveedor': item.proveedor or '',
         'estado': estado,
     }
@@ -51,12 +54,17 @@ def validar_datos(data):
         raise ValueError('Selecciona una unidad válida.')
     cantidad = entero(data, 'cantidad', minimo=0, maximo=MAX_CANTIDAD)
     stock_minimo = entero(data, 'stock_minimo', minimo=0, maximo=MAX_CANTIDAD)
+    precio = decimal_campo(
+        data, 'precio', minimo=Decimal('0'), maximo=Decimal('9999999999.99'),
+        requerido=False, default=Decimal('0'),
+    )
     return {
         'nombre': nombre,
         'categoria': categoria,
         'unidad': unidad,
         'cantidad': cantidad,
         'stock_minimo': stock_minimo,
+        'precio': precio,
         'proveedor': proveedor or None,
     }
 

@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt, jwt_required
@@ -15,20 +16,22 @@ from services.notificaciones import enviar_actualizacion_orden_async
 from services.paginacion import respuesta_paginada
 from services.seguridad import registrar_auditoria
 from services.tenencia import taller_actual_id
-from services.validacion import cuerpo_json, entero, texto
+from services.validacion import cuerpo_json, decimal_campo, entero, texto
 
 
 ordenes_bp = Blueprint('ordenes', __name__)
 ESTADOS = ('recibida', 'diagnostico', 'reparacion', 'lista', 'entregada', 'cancelada')
+OPERATIVOS = {'recibida', 'diagnostico', 'reparacion', 'lista', 'entregada'}
+# Cualquier estado operativo se puede corregir. Cancelar restaura el stock y
+# queda cerrado: una entrega ya hecha no se anula por este camino.
 TRANSICIONES = {
-    'recibida': {'diagnostico', 'cancelada'},
-    'diagnostico': {'reparacion', 'recibida', 'cancelada'},
-    'reparacion': {'lista', 'diagnostico', 'cancelada'},
-    'lista': {'entregada', 'reparacion', 'cancelada'},
-    'entregada': set(),
-    'cancelada': set(),
+    estado: (OPERATIVOS - {estado}) | {'cancelada'}
+    for estado in OPERATIVOS
 }
+TRANSICIONES['entregada'] = set()
+TRANSICIONES['cancelada'] = set()
 MAX_CANTIDAD_REPUESTO = 100_000
+MAX_MONTO = Decimal('9999999999.99')
 
 
 def es_personal():
@@ -41,6 +44,7 @@ def serializar(orden):
         'id': orden.id,
         'numero': orden.numero,
         'descripcion': orden.descripcion,
+        'mano_obra': str(orden.mano_obra),
         'estado': orden.estado,
         'creada_en': orden.creada_en.isoformat(),
         'moto': {
@@ -56,6 +60,7 @@ def serializar(orden):
                 'nombre': repuesto.item.nombre if repuesto.item else 'Artículo eliminado',
                 'unidad': repuesto.item.unidad if repuesto.item else 'unidades',
                 'cantidad': repuesto.cantidad,
+                'precio_unitario': str(repuesto.precio_unitario),
             }
             for repuesto in orden.repuestos
         ],
@@ -72,6 +77,17 @@ def _consulta_ordenes(taller_id):
         )
         .order_by(OrdenServicio.creada_en.desc(), OrdenServicio.id.desc())
     )
+
+
+def _restaurar_stock(orden):
+    for repuesto in orden.repuestos:
+        item = db.session.execute(
+            db.select(ItemInventario)
+            .where(ItemInventario.id == repuesto.inventario_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if item:
+            item.cantidad += repuesto.cantidad
 
 
 def validar_repuestos(datos):
@@ -119,6 +135,10 @@ def crear_orden():
         data = cuerpo_json()
         moto_id = entero(data, 'moto_id', minimo=1)
         descripcion = texto(data, 'descripcion', maximo=800)
+        mano_obra = decimal_campo(
+            data, 'mano_obra', minimo=Decimal('0'), maximo=MAX_MONTO,
+            requerido=False, default=Decimal('0'),
+        )
         repuestos, error = validar_repuestos(data.get('repuestos', []))
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
@@ -170,6 +190,7 @@ def crear_orden():
         moto_id=moto.id,
         taller_id=taller_id,
         descripcion=descripcion,
+        mano_obra=mano_obra,
         clave_idempotencia=clave,
     )
     db.session.add(orden)
@@ -178,7 +199,10 @@ def crear_orden():
         cantidad = repuestos[item.id]
         item.cantidad -= cantidad
         db.session.add(OrdenRepuesto(
-            orden_id=orden.id, inventario_id=item.id, cantidad=cantidad
+            orden_id=orden.id,
+            inventario_id=item.id,
+            cantidad=cantidad,
+            precio_unitario=item.precio or Decimal('0'),
         ))
     registrar_auditoria('orden', orden.id, 'crear', despues={
         'numero': orden.numero,
@@ -193,6 +217,38 @@ def crear_orden():
         'mensaje': 'Orden creada y repuestos descontados del inventario.',
         'orden': serializar(orden),
     }), 201
+
+
+@ordenes_bp.route('/ordenes-servicio/<int:orden_id>', methods=['PATCH'])
+@jwt_required()
+def actualizar_mano_obra(orden_id):
+    if not es_personal():
+        return jsonify({'error': 'Solo el personal del taller puede actualizar órdenes.'}), 403
+    orden = OrdenServicio.query.filter_by(
+        id=orden_id, taller_id=taller_actual_id()
+    ).first()
+    if not orden:
+        return jsonify({'error': 'Orden de servicio no encontrada.'}), 404
+    if orden.estado in ('cancelada', 'entregada'):
+        return jsonify({
+            'error': 'La mano de obra de una orden cerrada no se puede cambiar.'
+        }), 409
+    try:
+        mano_obra = decimal_campo(
+            cuerpo_json(), 'mano_obra', minimo=Decimal('0'), maximo=MAX_MONTO,
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    antes = str(orden.mano_obra)
+    orden.mano_obra = mano_obra
+    registrar_auditoria('orden', orden.id, 'actualizar_mano_obra', antes={
+        'mano_obra': antes,
+    }, despues={'mano_obra': str(mano_obra)})
+    db.session.commit()
+    return jsonify({
+        'mensaje': 'Mano de obra actualizada.',
+        'orden': serializar(orden),
+    })
 
 
 @ordenes_bp.route('/ordenes-servicio/<int:orden_id>/estado', methods=['PUT', 'PATCH'])
@@ -225,6 +281,8 @@ def actualizar_estado(orden_id):
                      f'Transiciones permitidas: {", ".join(sorted(permitidos)) or "ninguna"}.'
         }), 409
     antes = orden.estado
+    if estado == 'cancelada':
+        _restaurar_stock(orden)
     orden.estado = estado
     registrar_auditoria('orden', orden.id, 'cambiar_estado', antes={
         'estado': antes,
@@ -257,14 +315,7 @@ def cancelar_orden(orden_id):
 
     data = request.get_json(silent=True) or {}
     motivo = data.get('motivo') if isinstance(data, dict) else None
-    for repuesto in orden.repuestos:
-        item = db.session.execute(
-            db.select(ItemInventario)
-            .where(ItemInventario.id == repuesto.inventario_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-        if item:
-            item.cantidad += repuesto.cantidad
+    _restaurar_stock(orden)
     antes = orden.estado
     orden.estado = 'cancelada'
     registrar_auditoria('orden', orden.id, 'cancelar', antes={

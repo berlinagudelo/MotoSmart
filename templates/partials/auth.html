@@ -1,3 +1,4 @@
+{% from 'partials/consentimiento.html' import consentimiento_bloque with context %}
 <main id="auth-view" class="auth-layout hidden">
   <section class="auth-intro">
     <div class="brand"><b>M</b> Moto<span>Smart</span></div>
@@ -44,7 +45,7 @@
             maxlength="50" placeholder="nombre@correo.com" required></label><label>Contraseña<input
             name="password" type="password" placeholder="Mínimo 8 caracteres, con letras y números" minlength="8"
             autocomplete="new-password" required></label><label>Taller<select name="taller_id"
-            id="register-workshop" required><option value="">Cargando talleres...</option></select></label><button class="btn primary wide">Crear mi
+              id="register-workshop" required><option value="">Cargando talleres...</option></select></label>{{ consentimiento_bloque() }}<button class="btn primary wide">Crear mi
           cuenta <i>→</i></button>
         <p id="register-workshop-message" class="form-status" role="status"></p>
       </form>

@@ -60,7 +60,8 @@
           <option value="cajas">Cajas</option>
           <option value="pares">Pares</option>
           <option value="metros">Metros</option>
-        </select></label><label>Cantidad disponible<input name="cantidad" type="number" min="0"
+        </select></label><label>Precio (COP)<input name="precio" type="number" min="0"
+          step="0.01" value="0" placeholder="0.00" required></label><label>Cantidad disponible<input name="cantidad" type="number" min="0"
           step="1" placeholder="0" required></label><label>Stock mínimo<input name="stock_minimo"
           type="number" min="0" step="1" placeholder="0" required></label><label
         class="full">Proveedor (opcional)<input name="proveedor" placeholder="Nombre del proveedor"
@@ -78,18 +79,24 @@
         <h2>Crear factura</h2>
       </div><button class="close-factura" type="button">×</button>
     </div>
-    <div class="form-grid"><label class="full">Moto del cliente<select id="factura-moto"
-          name="moto_id" required>
+    <div class="form-grid"><label class="full">Orden de servicio<select id="factura-orden"
+          name="orden_id">
+          <option value="">Factura manual (sin orden)</option>
+        </select></label><label class="full" id="factura-manual" hidden>Subtotal manual (COP)<input
+          name="subtotal" type="number" min="0" step="0.01" placeholder="0.00"></label><label
+        class="full" id="factura-moto-manual" hidden>Moto<select id="factura-moto" name="moto_id">
           <option value="">Elige una moto</option>
         </select></label><label>Fecha<input name="fecha" type="date"
           required></label><label>Estado<select name="estado" required>
           <option value="pendiente">Pendiente</option>
           <option value="pagada">Pagada</option>
         </select></label><label class="full">Detalle del servicio<textarea name="descripcion"
-          placeholder="Describe el servicio realizado" maxlength="500"
-          required></textarea></label><label>Subtotal<input name="subtotal" type="number" min="0"
-          step="0.01" placeholder="0.00" required></label><label>IVA (%)<input name="iva"
-          type="number" min="0" max="100" step="0.01" value="19" required></label></div>
+          placeholder="Se completa con la orden" maxlength="500"></textarea></label><label>IVA
+        (%)<input name="iva" type="number" min="0" max="100" step="0.01" value="19"
+          required></label></div>
+    <div id="factura-desglose" class="invoice-breakdown">
+      <p>Elige una orden para calcular repuestos, mano de obra e IVA.</p>
+    </div>
     <div class="actions"><button class="btn ghost close-factura"
         type="button">Cancelar</button><button id="save-factura" class="btn primary">Crear
         factura</button></div>
@@ -105,7 +112,8 @@
     </div>
     <div class="form-grid"><label class="full">Moto<select id="orden-moto" name="moto_id" required>
           <option value="">Elige una moto</option>
-        </select></label><label class="full">Trabajo a realizar<textarea name="descripcion"
+        </select></label><label>Mano de obra (COP)<input name="mano_obra" type="number" min="0"
+          step="0.01" value="0" placeholder="0.00" required></label><label class="full">Trabajo a realizar<textarea name="descripcion"
           maxlength="800" placeholder="Ej. Cambio de aceite, ajuste de frenos y revisión general"
           required></textarea></label></div>
     <div class="order-parts">
@@ -120,5 +128,23 @@
     </div>
     <div class="actions"><button class="btn ghost close-orden"
         type="button">Cancelar</button><button class="btn primary">Crear orden</button></div>
+  </form>
+</dialog>
+{% from 'partials/consentimiento.html' import consentimiento_bloque with context %}
+<dialog id="consentimiento-modal" aria-labelledby="consentimiento-title">
+  <form id="consentimiento-form">
+    <div class="modal-title">
+      <div>
+        <p class="eyebrow">Antes de continuar</p>
+        <h2 id="consentimiento-title">Tratamiento de datos personales</h2>
+      </div>
+    </div>
+    <p>Para usar MotoSmart debes revisar y aceptar la autorización de tratamiento de datos.</p>
+    {{ consentimiento_bloque() }}
+    <div class="actions">
+      <button id="consentimiento-logout" class="btn ghost" type="button">No acepto, cerrar sesión</button>
+      <button class="btn primary" type="submit">Aceptar y continuar</button>
+    </div>
+    <p id="consentimiento-status" class="form-status" role="status"></p>
   </form>
 </dialog>

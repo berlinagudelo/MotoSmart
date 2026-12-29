@@ -1,3 +1,4 @@
+{% from 'partials/consentimiento.html' import consentimiento_bloque with context %}
 <main id="workshop-view" class="workshop-onboarding hidden">
   <button class="landing-back" type="button" data-back-landing>← Volver al inicio</button>
   <section class="workshop-card">
@@ -16,6 +17,7 @@
       <label>Nombre del titular<input name="nombre_titular" maxlength="100" required></label>
       <label>Correo electrónico<input name="email" type="email" maxlength="50" autocomplete="email" required></label>
       <label>Contraseña<input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
+      {{ consentimiento_bloque() }}
       <button class="btn primary wide">Crear taller <i>→</i></button>
       <p class="form-status" id="workshop-status" role="status"></p>
     </form>

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from db import db
 from sqlalchemy import CheckConstraint, Index, UniqueConstraint
@@ -21,6 +22,7 @@ class OrdenServicio(db.Model):
             "estado IN ('recibida', 'diagnostico', 'reparacion', 'lista', 'entregada', 'cancelada')",
             name='ck_ordenes_estado',
         ),
+        CheckConstraint('mano_obra >= 0', name='ck_ordenes_mano_obra'),
     )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -34,6 +36,9 @@ class OrdenServicio(db.Model):
     )
     taller_id = db.Column(db.Integer, db.ForeignKey('talleres.id'), nullable=False)
     descripcion = db.Column(db.String(800), nullable=False)
+    mano_obra = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal('0'), server_default='0'
+    )
     estado = db.Column(db.String(20), nullable=False, default='recibida')
     clave_idempotencia = db.Column(db.String(64), nullable=True)
     creada_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_ahora)
@@ -52,6 +57,7 @@ class OrdenRepuesto(db.Model):
     __table_args__ = (
         UniqueConstraint('orden_id', 'inventario_id', name='uq_orden_repuesto_item'),
         CheckConstraint('cantidad >= 1', name='ck_orden_repuesto_cantidad'),
+        CheckConstraint('precio_unitario >= 0', name='ck_orden_repuesto_precio'),
     )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -67,5 +73,8 @@ class OrdenRepuesto(db.Model):
         index=True,
     )
     cantidad = db.Column(db.Integer, nullable=False)
+    precio_unitario = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal('0'), server_default='0'
+    )
 
     item = db.relationship('ItemInventario')

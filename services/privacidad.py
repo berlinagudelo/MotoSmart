@@ -18,6 +18,7 @@ from db import db
 from modelo.auditoria import Auditoria
 from modelo.citas import Cita
 from modelo.clientes import Cliente
+from modelo.consentimiento import ConsentimientoTratamiento
 from modelo.diagnostico import Diagnostico
 from modelo.factura import Factura
 from modelo.moto import Moto
@@ -92,6 +93,12 @@ def exportar_datos(usuario):
         .order_by(Auditoria.creada_en.asc())
         .all()
     )
+    consentimientos = (
+        ConsentimientoTratamiento.query
+        .filter_by(usuario_id=usuario.id)
+        .order_by(ConsentimientoTratamiento.aceptado_en.asc())
+        .all()
+    )
 
     return {
         'generado_en': datetime.now(timezone.utc).isoformat(),
@@ -108,6 +115,17 @@ def exportar_datos(usuario):
             'email_verificado': bool(usuario.email_verificado),
             'activo': bool(usuario.activo),
         },
+        'consentimientos_tratamiento': [
+            {
+                'taller_id': item.taller_id,
+                'version': item.version,
+                'texto_hash': item.texto_hash,
+                'texto': item.texto,
+                'origen': item.origen,
+                'aceptado_en': _valor(item.aceptado_en),
+            }
+            for item in consentimientos
+        ],
         'perfil_cliente': [
             {
                 'id': cliente.id, 'nombre': cliente.nombre, 'email': cliente.email,
@@ -136,6 +154,7 @@ def exportar_datos(usuario):
             {
                 'id': orden.id, 'numero': orden.numero, 'moto_id': orden.moto_id,
                 'descripcion': orden.descripcion, 'estado': orden.estado,
+                'mano_obra': _valor(orden.mano_obra),
                 'creada_en': _valor(orden.creada_en),
                 'actualizada_en': _valor(orden.actualizada_en),
                 'repuestos': [

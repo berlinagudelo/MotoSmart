@@ -736,6 +736,9 @@ tbody tr:hover td { background: #ffffff05; }
 .order-part-row { display: grid; grid-template-columns: 1fr 95px 36px; gap: 8px; align-items: center; margin-top: 9px; }
 .order-part-row .delete { color: #c33333; }
 .order-status { min-width: 130px; padding: 7px 9px; font-size: 12px; }
+.invoice-breakdown { margin: 4px 0 0; padding: 12px 14px; border: 1px solid #d8d8d6; border-radius: 4px; background: #f6f6f4; color: #18181a; }
+.invoice-breakdown p { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; }
+.invoice-breakdown .invoice-total { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d8d8d6; font-size: 16px; }
 
 .workspace header::after {
   position: absolute;

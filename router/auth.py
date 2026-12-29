@@ -21,6 +21,12 @@ from modelo.moto import Moto
 from modelo.registro_pendiente import RegistroPendiente
 from modelo.taller import Taller
 from modelo.usuario import Usuario
+from services.consentimiento import (
+    crear_registro_consentimiento,
+    snapshot_pendiente,
+    tiene_consentimiento_vigente,
+    validar_aceptacion,
+)
 from services.notificaciones import enviar_correo
 from services.privacidad import ErrorPrivacidad, anonimizar_usuario, exportar_datos
 from services.seguridad import limitar, registrar_auditoria
@@ -67,7 +73,23 @@ def datos_usuario(usuario):
         'taller_id': usuario.taller_id,
         'es_titular': usuario.rol == 'mecanico' and usuario.creado_por_id is None,
         'email_verificado': bool(usuario.email_verificado),
+        'requiere_consentimiento': not tiene_consentimiento_vigente(usuario),
     }
+
+
+def _guardar_consentimiento(usuario, snapshot, origen):
+    registro = crear_registro_consentimiento(usuario, snapshot, origen)
+    db.session.add(registro)
+    db.session.flush()
+    registrar_auditoria(
+        'consentimiento_tratamiento',
+        registro.id,
+        'aceptar',
+        despues={'version': registro.version, 'texto_hash': registro.texto_hash},
+        usuario_id=usuario.id,
+        taller_id=usuario.taller_id,
+    )
+    return registro
 
 
 def respuesta_con_sesion(payload, usuario, *, status=200):
@@ -161,6 +183,10 @@ def crear_taller():
     nombre_titular = texto(data, 'nombre_titular', maximo=100)
     email = email_valor(data.get('email'))
     clave = validar_password(data.get('password'))
+    try:
+        consentimiento = validar_aceptacion(data)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
 
     if Usuario.query.filter_by(username=email).first():
         return jsonify({'error': 'Ya existe una cuenta con ese correo.'}), 409
@@ -182,6 +208,7 @@ def crear_taller():
             'ciudad': ciudad,
             'telefono': telefono,
             'nombre_titular': nombre_titular,
+            'consentimiento': consentimiento,
         })
         _, error = crear_verificacion(
             email,
@@ -213,6 +240,7 @@ def crear_taller():
     titular.set_password(clave)
     db.session.add(titular)
     db.session.flush()
+    _guardar_consentimiento(titular, consentimiento, 'registro_taller')
     registrar_auditoria('taller', taller.id, 'crear', despues={
         'nombre': taller.nombre, 'ciudad': taller.ciudad, 'titular': email,
     }, usuario_id=titular.id, taller_id=taller.id)
@@ -235,6 +263,10 @@ def register():
     taller = db.session.get(Taller, taller_id)
     if not taller:
         return jsonify({'mensaje': 'El taller seleccionado no existe.'}), 404
+    try:
+        consentimiento = validar_aceptacion(data)
+    except ValueError as error:
+        return jsonify({'mensaje': str(error)}), 400
     if Usuario.query.filter_by(username=username).first():
         return jsonify({'mensaje': 'Ya existe una cuenta con ese correo.'}), 409
 
@@ -256,6 +288,7 @@ def register():
             taller.id,
             nombre=nombre,
             password_hash=usuario_pendiente.password_hash,
+            datos=json.dumps({'consentimiento': consentimiento}),
         )
         if error:
             status = 409 if 'pendiente' in error else 503
@@ -280,6 +313,7 @@ def register():
             taller.id,
             nombre=nombre,
             password_hash=usuario_pendiente.password_hash,
+            datos=json.dumps({'consentimiento': consentimiento}),
         )
         if error:
             return jsonify({'mensaje': error}), 503
@@ -297,6 +331,8 @@ def register():
     usuario.set_password(clave)
     db.session.add(usuario)
     db.session.add(Cliente(nombre=nombre, email=username, taller_id=taller.id))
+    db.session.flush()
+    _guardar_consentimiento(usuario, consentimiento, 'registro_cliente')
     db.session.commit()
     return jsonify({'mensaje': 'Cuenta creada. Ya puedes iniciar sesión.'}), 201
 
@@ -312,6 +348,12 @@ def _crear_taller_pendiente(registro):
         datos = json.loads(registro.datos or '{}')
     except (TypeError, ValueError):
         datos = {}
+    try:
+        consentimiento = snapshot_pendiente(datos)
+    except ValueError:
+        db.session.delete(registro)
+        db.session.commit()
+        return jsonify({'mensaje': 'La aceptación de tratamiento de datos no es válida.'}), 409
     nombre = str(datos.get('nombre') or '').strip()
     ciudad = str(datos.get('ciudad') or '').strip()
     telefono = str(datos.get('telefono') or '').strip()
@@ -342,6 +384,7 @@ def _crear_taller_pendiente(registro):
     titular.password_hash = registro.password_hash
     db.session.add(titular)
     db.session.flush()
+    _guardar_consentimiento(titular, consentimiento, 'verificacion_taller')
     registrar_auditoria('taller', taller.id, 'crear', despues={
         'nombre': taller.nombre, 'ciudad': taller.ciudad, 'titular': registro.email,
     }, usuario_id=titular.id, taller_id=taller.id)
@@ -353,6 +396,13 @@ def _crear_taller_pendiente(registro):
 
 
 def _crear_usuario_cliente(registro):
+    try:
+        datos = json.loads(registro.datos or '{}')
+        consentimiento = snapshot_pendiente(datos)
+    except (TypeError, ValueError):
+        db.session.delete(registro)
+        db.session.commit()
+        return jsonify({'mensaje': 'La aceptación de tratamiento de datos no es válida.'}), 409
     if Usuario.query.filter_by(username=registro.email).first():
         db.session.delete(registro)
         db.session.commit()
@@ -378,6 +428,8 @@ def _crear_usuario_cliente(registro):
             taller_id=registro.taller_id,
         ))
     db.session.add(usuario)
+    db.session.flush()
+    _guardar_consentimiento(usuario, consentimiento, 'verificacion_cliente')
     db.session.delete(registro)
     db.session.commit()
     return jsonify({
@@ -745,6 +797,26 @@ def sesion():
     return jsonify({'usuario': datos_usuario(usuario)})
 
 
+@auth_bp.route('/mi-cuenta/consentimiento', methods=['POST'])
+@jwt_required()
+@limitar(10, 3600, por='usuario', nombre='aceptar_consentimiento')
+def aceptar_consentimiento():
+    usuario = usuario_actual()
+    if not usuario:
+        return jsonify({'error': 'La cuenta asociada ya no existe.'}), 404
+    try:
+        snapshot = validar_aceptacion(cuerpo_json())
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    if not tiene_consentimiento_vigente(usuario):
+        _guardar_consentimiento(usuario, snapshot, 'aceptacion_cuenta_existente')
+        db.session.commit()
+    return respuesta_con_sesion({
+        'mensaje': 'Aceptación registrada. Ya puedes usar MotoSmart.',
+        'usuario': datos_usuario(usuario),
+    }, usuario)
+
+
 @auth_bp.route('/logout', methods=['POST'])
 @jwt_required()
 def logout():
@@ -806,6 +878,7 @@ def mi_cuenta():
             'taller_nombre': taller.nombre if taller else '',
             'es_titular': usuario.rol == 'mecanico' and usuario.creado_por_id is None,
             'email_verificado': bool(usuario.email_verificado),
+            'requiere_consentimiento': not tiene_consentimiento_vigente(usuario),
         })
 
     data = cuerpo_json()

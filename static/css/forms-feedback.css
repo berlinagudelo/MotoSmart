@@ -2,6 +2,62 @@
   align-items: center;
 }
 
+#consentimiento-modal {
+  width: min(94vw, 680px);
+}
+
+#consentimiento-modal form {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+.consent-box {
+  display: grid;
+  gap: 12px;
+  color: #454548;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.consent-box details {
+  padding: 12px;
+  border: 1px solid #d2d2d0;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.consent-box summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.consent-copy {
+  max-height: 240px;
+  margin-top: 12px;
+  overflow-y: auto;
+  white-space: pre-line;
+}
+
+.consent-draft {
+  color: #9b2828;
+  font-weight: 700;
+}
+
+.consent-accept {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.45;
+}
+
+.consent-accept input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 1px 0 0;
+  padding: 0;
+}
+
 #mecanico-form button:disabled {
   min-width: 190px;
 }

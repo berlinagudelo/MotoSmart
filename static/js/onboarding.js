@@ -59,10 +59,12 @@ document.querySelector('#workshop-form').addEventListener('submit', async event 
   status.textContent = 'Creando el taller...';
   const values = new FormData(form);
   try {
+    const payload = Object.fromEntries(values);
+    payload.acepto_tratamiento = form.elements.acepto_tratamiento.checked;
     const response = await fetch('/talleres', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.fromEntries(values)),
+      body: JSON.stringify(payload),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'No fue posible crear el taller.');

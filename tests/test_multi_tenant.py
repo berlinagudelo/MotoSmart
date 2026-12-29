@@ -79,6 +79,7 @@ class MultiTenantTests(unittest.TestCase):
             'nombre_titular': f'Titular {nombre}',
             'email': email,
             'password': 'clave-segura-123',
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()['token']
@@ -89,6 +90,7 @@ class MultiTenantTests(unittest.TestCase):
             'password': 'clave-cliente-123',
             'nombre': 'Cliente de prueba',
             'taller_id': taller_id,
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         response = self.client.post('/login', json={
@@ -193,6 +195,7 @@ class MultiTenantTests(unittest.TestCase):
                 'password': 'clave-historial-123',
                 'nombre': 'Cliente verificado',
                 'taller_id': taller['id'],
+                'acepto_tratamiento': True,
             })
         self.assertEqual(registration.status_code, 202, registration.get_json())
         self.assertIsNone(self.client.post('/login', json={
@@ -291,6 +294,12 @@ class MultiTenantTests(unittest.TestCase):
         token = re.search(r'#transfer=([A-Za-z0-9_-]+)', email_body).group(1)
         verified = self.client.post('/register/verify', json={'token': token})
         self.assertEqual(verified.status_code, 200, verified.get_json())
+        aceptado = self.client.post(
+            '/mi-cuenta/consentimiento',
+            headers=self.headers(customer),
+            json={'acepto_tratamiento': True},
+        )
+        self.assertEqual(aceptado.status_code, 200, aceptado.get_json())
 
         moved_motos = self.client.get('/motos', headers=self.headers(customer)).get_json()
         self.assertEqual(len(moved_motos), 1)

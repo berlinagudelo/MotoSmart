@@ -11,7 +11,8 @@ const state = {
   ordenes: [],
   mecanicos: [],
   talleres: null,
-  isWorkshopOwner: false
+  isWorkshopOwner: false,
+  requiresConsent: false
 };
 
 const $ = selector => document.querySelector(selector);
@@ -72,6 +73,7 @@ function clearSession() {
   state.username = null;
   state.tallerId = null;
   state.isWorkshopOwner = false;
+  state.requiresConsent = false;
 }
 
 function leerCookie(nombre) {
@@ -156,6 +158,11 @@ async function api(path, options = {}) {
     toast('Tu sesión venció o fue revocada. Inicia sesión de nuevo.');
     window.setTimeout(() => window.location.reload(), 900);
   }
+  if (response.status === 428 && path !== '/sesion') {
+    const session = await api('/sesion', { silent401: true });
+    aplicarUsuario(session.usuario);
+    await boot();
+  }
   if (!response.ok) throw new Error(data.error || data.mensaje || 'No fue posible completar la solicitud.');
   return data;
 }
@@ -165,6 +172,7 @@ function aplicarUsuario(usuario = {}) {
   state.username = usuario.nombre || usuario.email?.split('@')[0] || 'Usuario';
   state.tallerId = usuario.taller_id ?? null;
   state.isWorkshopOwner = Boolean(usuario.es_titular);
+  state.requiresConsent = Boolean(usuario.requiere_consentimiento);
 }
 
 function roleUI() {
@@ -343,7 +351,7 @@ function renderInventario() {
     const labels = { disponible: 'Disponible', bajo: 'Stock bajo', agotado: 'Agotado' };
     const row = document.createElement('tr');
     const acciones = canManageInventory() ? `<button class="text-btn" data-edit-item="${item.id}">Editar</button><button class="delete" data-delete-item="${item.id}" aria-label="Eliminar ítem">x</button>` : '<small>Solo lectura</small>';
-    row.innerHTML = `<td>#${item.id}</td><td><strong>${escapeHtml(item.nombre)}</strong>${item.proveedor ? `<br><small>${escapeHtml(item.proveedor)}</small>` : ''}</td><td>${escapeHtml(item.categoria)}</td><td>${item.cantidad} ${escapeHtml(item.unidad)}</td><td>${item.stock_minimo}</td><td><span class="inventory-status ${escapeHtml(item.estado)}">${labels[item.estado] || 'Disponible'}</span></td><td>${acciones}</td>`;
+    row.innerHTML = `<td>#${item.id}</td><td><strong>${escapeHtml(item.nombre)}</strong>${item.proveedor ? `<br><small>${escapeHtml(item.proveedor)}</small>` : ''}</td><td>${escapeHtml(item.categoria)}</td><td>${item.cantidad} ${escapeHtml(item.unidad)}</td><td>${formatCurrency(item.precio)}</td><td>${item.stock_minimo}</td><td><span class="inventory-status ${escapeHtml(item.estado)}">${labels[item.estado] || 'Disponible'}</span></td><td>${acciones}</td>`;
     body.append(row);
   });
   $('#inventario-count').textContent = state.inventario.length;
@@ -367,15 +375,17 @@ function renderFacturas() {
     const estados = { pendiente: 'Pendiente', pagada: 'Pagada', anulada: 'Anulada' };
     const estado = estados[factura.estado] || factura.estado;
     const base = `<td><strong>${escapeHtml(factura.numero)}</strong></td><td>${new Date(`${factura.fecha}T00:00:00`).toLocaleDateString('es-CO')}</td>`;
-    const descargar = `<button class="text-btn" data-download-factura="${factura.id}">Descargar PDF</button>`;
+    const descargar = `<button class="text-btn" data-download-factura="${factura.id}">PDF</button>`;
     if (cliente) {
       row.innerHTML = `${base}<td>${escapeHtml(moto)}</td><td>${formatCurrency(factura.total)}</td><td><span class="invoice-status ${escapeHtml(factura.estado)}">${estado}</span></td><td>${descargar}</td>`;
     } else {
-      const editable = isWorkshopOwner() && !['pagada', 'anulada'].includes(factura.estado);
-      const acciones = editable
-        ? `<button class="text-btn" data-edit-factura="${factura.id}">Editar</button><button class="delete" data-delete-factura="${factura.id}" aria-label="Anular factura">x</button>`
-        : descargar;
-      row.innerHTML = `${base}<td>${escapeHtml(factura.cliente?.nombre || '-')}</td><td>${escapeHtml(moto)}</td><td>${formatCurrency(factura.total)}</td><td><span class="invoice-status ${escapeHtml(factura.estado)}">${estado}</span></td><td>${acciones}</td>`;
+      const puedeEstado = isWorkshopOwner() && factura.estado === 'pendiente';
+      const selector = puedeEstado
+        ? `<select class="order-status" data-factura-estado="${factura.id}">${['pendiente', 'pagada'].map(key => `<option value="${key}" ${factura.estado === key ? 'selected' : ''}>${estados[key]}</option>`).join('')}</select>`
+        : `<span class="invoice-status ${escapeHtml(factura.estado)}">${estado}</span>`;
+      const editable = isWorkshopOwner() && factura.estado === 'pendiente';
+      const editar = editable ? `<button class="text-btn" data-edit-factura="${factura.id}">Editar</button><button class="delete" data-delete-factura="${factura.id}" aria-label="Anular factura">x</button>` : '';
+      row.innerHTML = `${base}<td>${escapeHtml(factura.cliente?.nombre || '-')}</td><td>${escapeHtml(moto)}</td><td>${formatCurrency(factura.total)}</td><td>${selector}</td><td>${editar}${descargar}</td>`;
     }
     body.append(row);
   });
@@ -525,12 +535,16 @@ function renderOrdenes() {
   const estados = { recibida: 'Recibida', diagnostico: 'En diagnóstico', reparacion: 'En reparación', lista: 'Lista', entregada: 'Entregada', cancelada: 'Cancelada' };
   state.ordenes.forEach(orden => {
     const repuestos = orden.repuestos.length
-      ? orden.repuestos.map(item => `${escapeHtml(item.nombre)} ×${item.cantidad}`).join('<br>')
+      ? orden.repuestos.map(item => `${escapeHtml(item.nombre)} ×${item.cantidad} · ${formatCurrency(item.precio_unitario)}`).join('<br>')
       : '<small>Sin repuestos</small>';
-    const terminal = ['entregada', 'cancelada'].includes(orden.estado);
-    const cancelar = terminal ? '' : `<button class="delete" data-cancelar-orden="${orden.id}" aria-label="Cancelar orden">Cancelar</button>`;
+    const cerrada = orden.estado === 'cancelada';
+    const entregada = orden.estado === 'entregada';
+    const cancelar = (cerrada || entregada) ? '' : `<button class="delete" data-cancelar-orden="${orden.id}" aria-label="Cancelar orden">Cancelar</button>`;
+    const manoObra = cerrada || entregada
+      ? formatCurrency(orden.mano_obra)
+      : `<input class="order-labor" data-orden-mano="${orden.id}" type="number" min="0" step="0.01" value="${Number(orden.mano_obra || 0)}" aria-label="Mano de obra">`;
     const row = document.createElement('tr');
-    row.innerHTML = `<td><strong>${escapeHtml(orden.numero)}</strong></td><td>${escapeHtml(orden.moto?.marca)} ${escapeHtml(orden.moto?.modelo)}<br><small>${escapeHtml(orden.moto?.cliente || '')}</small></td><td>${escapeHtml(orden.descripcion)}</td><td>${repuestos}</td><td><select class="order-status" data-orden-estado="${orden.id}" ${terminal ? 'disabled' : ''}>${Object.entries(estados).map(([key, label]) => `<option value="${key}" ${orden.estado === key ? 'selected' : ''}>${label}</option>`).join('')}</select> ${cancelar}</td>`;
+    row.innerHTML = `<td><strong>${escapeHtml(orden.numero)}</strong></td><td>${escapeHtml(orden.moto?.marca)} ${escapeHtml(orden.moto?.modelo)}<br><small>${escapeHtml(orden.moto?.cliente || '')}</small></td><td>${escapeHtml(orden.descripcion)}</td><td>${manoObra}</td><td>${repuestos}</td><td><select class="order-status" data-orden-estado="${orden.id}" ${cerrada || entregada ? 'disabled' : ''}>${Object.entries(estados).filter(([key]) => key !== 'cancelada' || cerrada).map(([key, label]) => `<option value="${key}" ${orden.estado === key ? 'selected' : ''} ${key === 'cancelada' && entregada ? 'disabled' : ''}>${label}</option>`).join('')}</select> ${cancelar}</td>`;
     body.append(row);
   });
 }
@@ -604,6 +618,15 @@ async function boot() {
   $('#workshop-view').classList.add('hidden');
   $('#auth-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
+  const consentDialog = $('#consentimiento-modal');
+  if (state.requiresConsent) {
+    if (!consentDialog.open) {
+      $('#consentimiento-form').reset();
+      consentDialog.showModal();
+    }
+    return;
+  }
+  if (consentDialog.open) consentDialog.close();
   playGarageTransition();
   if (isCustomer()) window.setTimeout(playClientWelcome, 2350);
   await Promise.all([loadMotos(), loadDiagnostics()]);
@@ -660,7 +683,8 @@ $('#register-form').addEventListener('submit', async event => {
         username: form.get('email'),
         password: form.get('password'),
         nombre: form.get('name'),
-        taller_id: form.get('taller_id')
+        taller_id: form.get('taller_id'),
+        acepto_tratamiento: form.elements.acepto_tratamiento.checked
       })
     });
     toast(data.mensaje || 'Cuenta creada. Ya puedes iniciar sesión.', 'success');
@@ -673,6 +697,31 @@ $('#register-form').addEventListener('submit', async event => {
     }
     event.currentTarget.reset();
   } catch (error) { toast(error.message); }
+});
+
+$('#consentimiento-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const status = $('#consentimiento-status');
+  const submit = form.querySelector('button[type="submit"]');
+  status.textContent = '';
+  submit.disabled = true;
+  try {
+    const data = await api('/mi-cuenta/consentimiento', {
+      method: 'POST',
+      body: JSON.stringify({
+        acepto_tratamiento: form.elements.acepto_tratamiento.checked
+      })
+    });
+    aplicarUsuario(data.usuario);
+    $('#consentimiento-modal').close();
+    toast(data.mensaje || 'Aceptación registrada.', 'success');
+    await boot();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 $$('.nav').forEach(button => button.addEventListener('click', () => show(button.dataset.view)));
@@ -697,6 +746,7 @@ function closeAccountMenu() {
 }
 
 $('#account-logout').addEventListener('click', logout);
+$('#consentimiento-logout').addEventListener('click', logout);
 $('#account-menu-button').addEventListener('click', () => {
   const menu = $('#account-menu');
   const isHidden = menu.classList.toggle('hidden');
@@ -812,7 +862,7 @@ function openInventarioModal(item = null) {
   form.reset();
   $('#inventario-id').value = item?.id || '';
   if (item) {
-    for (const field of ['nombre', 'categoria', 'unidad', 'cantidad', 'stock_minimo', 'proveedor']) {
+    for (const field of ['nombre', 'categoria', 'unidad', 'cantidad', 'stock_minimo', 'precio', 'proveedor']) {
       form.elements[field].value = item[field] ?? '';
     }
   }
@@ -1007,6 +1057,17 @@ $('#orden-form').addEventListener('submit', async event => {
 });
 
 $('#ordenes-body').addEventListener('change', async event => {
+  const labor = event.target.closest('[data-orden-mano]');
+  if (labor) {
+    try {
+      const response = await api(`/ordenes-servicio/${labor.dataset.ordenMano}`, {
+        method: 'PATCH', body: JSON.stringify({ mano_obra: labor.value })
+      });
+      toast(response.mensaje || 'Mano de obra actualizada.', 'success');
+      loadOrdenes();
+    } catch (error) { toast(error.message); loadOrdenes(); }
+    return;
+  }
   const select = event.target.closest('[data-orden-estado]');
   if (!select) return;
   try {
@@ -1060,17 +1121,62 @@ function fillFacturaMoto(selected = '') {
   ).join('');
 }
 
+function fillFacturaOrden(selected = '') {
+  const select = $('#factura-orden');
+  const estados = { recibida: 'Recibida', diagnostico: 'En diagnóstico', reparacion: 'En reparación', lista: 'Lista', entregada: 'Entregada', cancelada: 'Cancelada' };
+  select.innerHTML = '<option value="">Factura manual (sin orden)</option>' + state.ordenes.map(orden =>
+    `<option value="${orden.id}" ${String(orden.id) === String(selected) ? 'selected' : ''} ${orden.estado === 'cancelada' && String(orden.id) !== String(selected) ? 'disabled' : ''}>${escapeHtml(orden.numero)} · ${escapeHtml(orden.moto?.placa || '')} · ${estados[orden.estado] || escapeHtml(orden.estado)}</option>`
+  ).join('');
+}
+
+function actualizarFacturaDesglose() {
+  const form = $('#factura-form');
+  const ordenId = $('#factura-orden').value;
+  const orden = state.ordenes.find(item => String(item.id) === String(ordenId));
+  const manual = !orden;
+  const subtotalInput = form.elements.subtotal;
+  const motoSelect = $('#factura-moto');
+  $('#factura-manual').hidden = !manual;
+  $('#factura-moto-manual').hidden = !manual;
+  subtotalInput.disabled = !manual;
+  subtotalInput.required = manual;
+  motoSelect.disabled = !manual;
+  motoSelect.required = manual;
+
+  const breakdown = $('#factura-desglose');
+  const iva = Number(form.elements.iva.value || 0);
+  let subtotal = 0;
+  let detalles = [];
+  if (orden) {
+    detalles = orden.repuestos.map(repuesto => {
+      const importe = Number(repuesto.precio_unitario || 0) * Number(repuesto.cantidad || 0);
+      subtotal += importe;
+      return `<p><span>${escapeHtml(repuesto.nombre)} ×${repuesto.cantidad}</span><strong>${formatCurrency(importe)}</strong></p>`;
+    });
+    const labor = Number(orden.mano_obra || 0);
+    subtotal += labor;
+    detalles.push(`<p><span>Mano de obra</span><strong>${formatCurrency(labor)}</strong></p>`);
+  } else {
+    subtotal = Number(subtotalInput.value || 0);
+    detalles.push(`<p><span>Subtotal manual</span><strong>${formatCurrency(subtotal)}</strong></p>`);
+  }
+  const total = subtotal * (1 + iva / 100);
+  breakdown.innerHTML = `${detalles.join('')}<p><span>Subtotal</span><strong>${formatCurrency(subtotal)}</strong></p><p><span>IVA (${iva}%)</span><strong>${formatCurrency(total - subtotal)}</strong></p><p class="invoice-total"><span>Total estimado</span><strong>${formatCurrency(total)}</strong></p>`;
+}
+
 async function openFacturaModal(factura = null) {
-  await loadMotos();
+  await Promise.all([loadMotos(), loadOrdenes()]);
   const form = $('#factura-form');
   form.reset();
   $('#factura-id').value = factura?.id || '';
   fillFacturaMoto(factura?.moto?.id || '');
+  fillFacturaOrden(factura?.orden_id || '');
   form.elements.fecha.value = factura?.fecha || new Date().toISOString().slice(0, 10);
   form.elements.estado.value = factura?.estado || 'pendiente';
   form.elements.descripcion.value = factura?.descripcion || '';
   form.elements.subtotal.value = factura?.subtotal || '';
   form.elements.iva.value = factura?.iva || '19';
+  actualizarFacturaDesglose();
   $('#factura-modal .eyebrow').textContent = factura ? 'Editar factura' : 'Nueva factura';
   $('#factura-modal h2').textContent = factura ? 'Actualizar factura' : 'Crear factura';
   $('#save-factura').textContent = factura ? 'Guardar cambios' : 'Crear factura';
@@ -1079,6 +1185,13 @@ async function openFacturaModal(factura = null) {
 
 $('#add-factura').addEventListener('click', () => openFacturaModal());
 $$('.close-factura').forEach(button => button.addEventListener('click', () => $('#factura-modal').close()));
+$('#factura-orden').addEventListener('change', event => {
+  const orden = state.ordenes.find(item => String(item.id) === String(event.currentTarget.value));
+  if (orden) $('#factura-form').elements.descripcion.value = orden.descripcion;
+  actualizarFacturaDesglose();
+});
+$('#factura-form').elements.iva.addEventListener('input', actualizarFacturaDesglose);
+$('#factura-form').elements.subtotal.addEventListener('input', actualizarFacturaDesglose);
 
 $('#factura-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -1115,6 +1228,22 @@ $('#facturacion-body').addEventListener('click', async event => {
     toast(response.mensaje || 'Factura anulada.', 'success');
     loadFacturas();
   } catch (error) { toast(error.message); }
+});
+
+$('#facturacion-body').addEventListener('change', async event => {
+  const select = event.target.closest('[data-factura-estado]');
+  if (!select) return;
+  try {
+    const response = await api(`/facturas/${select.dataset.facturaEstado}/estado`, {
+      method: 'PUT',
+      body: JSON.stringify({ estado: select.value })
+    });
+    toast(response.mensaje || 'Estado de factura actualizado.', 'success');
+    await loadFacturas();
+  } catch (error) {
+    toast(error.message);
+    loadFacturas();
+  }
 });
 
 async function descargarFactura(id) {

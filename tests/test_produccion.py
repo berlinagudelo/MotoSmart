@@ -31,6 +31,7 @@ from db import db
 from modelo.auditoria import Auditoria
 from modelo.citas import Cita
 from modelo.clientes import Cliente
+from modelo.consentimiento import ConsentimientoTratamiento
 from modelo.diagnostico import Diagnostico
 from modelo.moto import Moto
 from modelo.orden_servicio import OrdenServicio
@@ -71,6 +72,7 @@ class BaseProduccionTests(unittest.TestCase):
             'nombre_titular': 'Titular Producción',
             'email': email,
             'password': 'clave-segura-123',
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()['token'], response.get_json()['taller']['id']
@@ -82,6 +84,7 @@ class BaseProduccionTests(unittest.TestCase):
             'password': 'clave-cliente-123',
             'nombre': 'Cliente Producción',
             'taller_id': taller_id,
+            'acepto_tratamiento': True,
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         login = self.client.post('/login', json={
@@ -103,6 +106,103 @@ class BaseProduccionTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()['id']
+
+
+class ConsentimientoTratamientoTests(BaseProduccionTests):
+    def test_registros_guardan_evidencia_y_exportan_el_consentimiento(self):
+        self.crear_taller()
+        taller_id = self.client.get('/talleres').get_json()[0]['id']
+        token = self.registrar_cliente(taller_id=taller_id)
+
+        with app.app_context():
+            registros = ConsentimientoTratamiento.query.order_by(
+                ConsentimientoTratamiento.id.asc()
+            ).all()
+            self.assertEqual(len(registros), 2)
+            cliente = next(
+                item for item in registros if item.origen == 'registro_cliente'
+            )
+            self.assertEqual(cliente.taller_id, taller_id)
+            self.assertEqual(len(cliente.texto_hash), 64)
+            self.assertIn('BORRADOR PARA REVISIÓN JURÍDICA', cliente.texto)
+            self.assertEqual(cliente.origen, 'registro_cliente')
+            self.assertEqual(
+                ConsentimientoTratamiento.query.filter_by(
+                    usuario_id=cliente.usuario_id,
+                    taller_id=taller_id,
+                ).count(),
+                1,
+            )
+
+        exportado = self.client.get(
+            '/mi-cuenta/exportar', headers=self.headers(token)
+        )
+        self.assertEqual(exportado.status_code, 200, exportado.get_json())
+        consentimientos = exportado.get_json()['consentimientos_tratamiento']
+        self.assertEqual(len(consentimientos), 1)
+        self.assertEqual(consentimientos[0]['taller_id'], taller_id)
+
+    def test_cuenta_existente_debe_aceptar_antes_de_usar_la_app(self):
+        _, taller_id = self.crear_taller()
+        with app.app_context():
+            usuario = Usuario(
+                username='cuenta-antigua@example.com',
+                rol='cliente',
+                nombre='Cuenta antigua',
+                taller_id=taller_id,
+                email_verificado=True,
+            )
+            usuario.set_password('clave-cliente-123')
+            db.session.add(usuario)
+            db.session.commit()
+
+        login = self.client.post('/login', json={
+            'username': 'cuenta-antigua@example.com',
+            'password': 'clave-cliente-123',
+        })
+        self.assertEqual(login.status_code, 200, login.get_json())
+        self.assertTrue(login.get_json()['usuario']['requiere_consentimiento'])
+        headers = self.headers(login.get_json()['token'])
+
+        bloqueado = self.client.get('/motos', headers=headers)
+        self.assertEqual(bloqueado.status_code, 428, bloqueado.get_json())
+        perfil = self.client.get('/mi-cuenta', headers=headers)
+        self.assertEqual(perfil.status_code, 200, perfil.get_json())
+        self.assertTrue(perfil.get_json()['requiere_consentimiento'])
+
+        rechazado = self.client.post(
+            '/mi-cuenta/consentimiento',
+            headers=headers,
+            json={'acepto_tratamiento': False},
+        )
+        self.assertEqual(rechazado.status_code, 400, rechazado.get_json())
+        aceptado = self.client.post(
+            '/mi-cuenta/consentimiento',
+            headers=headers,
+            json={'acepto_tratamiento': True},
+        )
+        self.assertEqual(aceptado.status_code, 200, aceptado.get_json())
+        self.assertFalse(aceptado.get_json()['usuario']['requiere_consentimiento'])
+        self.assertEqual(self.client.get('/motos', headers=headers).status_code, 200)
+
+    def test_formularios_de_registro_exigen_aceptacion_explicita(self):
+        taller = self.client.post('/talleres', json={
+            'nombre': 'Taller sin consentimiento',
+            'ciudad': 'Bogotá',
+            'telefono': '3001234567',
+            'nombre_titular': 'Titular',
+            'email': 'titular-sin-consentimiento@example.com',
+            'password': 'clave-segura-123',
+        })
+        self.assertEqual(taller.status_code, 400, taller.get_json())
+        self.crear_taller()
+        cliente = self.client.post('/register', json={
+            'username': 'cliente-sin-consentimiento@example.com',
+            'password': 'clave-cliente-123',
+            'nombre': 'Cliente',
+            'taller_id': self.client.get('/talleres').get_json()[0]['id'],
+        })
+        self.assertEqual(cliente.status_code, 400, cliente.get_json())
 
 
 class SesionCookieTests(BaseProduccionTests):
@@ -440,6 +540,7 @@ class VerificacionTallerTests(BaseProduccionTests):
                     'nombre_titular': 'Titular Verificado',
                     'email': 'titular-verificado@example.com',
                     'password': 'clave-segura-123',
+                    'acepto_tratamiento': True,
                 })
             self.assertEqual(respuesta.status_code, 202, respuesta.get_json())
             with app.app_context():
@@ -463,6 +564,10 @@ class VerificacionTallerTests(BaseProduccionTests):
                 self.assertEqual(titular.taller_id, taller.id)
                 self.assertEqual(titular.rol, 'mecanico')
                 self.assertTrue(titular.email_verificado)
+                consentimiento = ConsentimientoTratamiento.query.filter_by(
+                    usuario_id=titular.id,
+                ).one()
+                self.assertEqual(consentimiento.origen, 'verificacion_taller')
                 self.assertTrue(titular.check_password('clave-segura-123'))
                 self.assertEqual(RegistroPendiente.query.count(), 0)
 
@@ -662,11 +767,24 @@ class MigracionesTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='index'"
                 )
             }
-            conexion.close()
             self.assertIn('talleres', tablas)
             self.assertIn('facturas', tablas)
             self.assertIn('trabajos_ocr', tablas)
+            self.assertIn('facturas_lineas', tablas)
             self.assertIn('alembic_version', tablas)
+            for tabla, columna in (
+                ('inventario', 'precio'),
+                ('ordenes_servicio', 'mano_obra'),
+                ('ordenes_repuestos', 'precio_unitario'),
+                ('facturas', 'orden_id'),
+            ):
+                columnas = {
+                    fila[1] for fila in conexion.execute(
+                        f'PRAGMA table_info({tabla})'
+                    )
+                }
+                self.assertIn(columna, columnas)
+            conexion.close()
             for nuevo in (
                 'ix_clientes_taller_nombre',
                 'ix_diagnosticos_taller_moto_fecha',
@@ -689,3 +807,66 @@ class MigracionesTests(unittest.TestCase):
                 'ix_clientes_taller_id',
             ):
                 self.assertNotIn(redundante, indices)
+
+    def test_arranque_adopta_esquema_existente_y_permite_agregar_inventario(self):
+        with tempfile.TemporaryDirectory() as directorio:
+            ruta = Path(directorio) / 'esquema_existente.db'
+            entorno = os.environ.copy()
+            entorno['MOTOSMART_DATABASE_URL'] = f'sqlite:///{ruta.as_posix()}'
+            entorno['MOTOSMART_JWT_SECRET_KEY'] = (
+                'test-only-key-with-at-least-32-characters'
+            )
+            entorno['MOTOSMART_ENV'] = 'development'
+            entorno['SMOKE_DB_PATH'] = str(ruta)
+            script = """
+import os
+import sqlite3
+from pathlib import Path
+from alembic import command
+from alembic.config import Config
+
+config = Config(str(Path('alembic.ini').resolve()))
+command.upgrade(config, 'b8f2a61c9d30')
+with sqlite3.connect(os.environ['SMOKE_DB_PATH']) as connection:
+    connection.execute('DROP TABLE alembic_version')
+
+from app import app, aplicar_migraciones
+aplicar_migraciones()
+app.config.update(TESTING=True, RATELIMIT_ENABLED=False)
+client = app.test_client()
+taller = client.post('/talleres', json={
+    'nombre': 'Taller migrado', 'ciudad': 'Bogotá', 'telefono': '3001234567',
+    'nombre_titular': 'Titular de prueba', 'email': 'titular@example.test',
+    'password': 'clave-segura-123', 'acepto_tratamiento': True,
+})
+assert taller.status_code == 201, taller.get_json()
+owner = taller.get_json()['token']
+taller_id = taller.get_json()['taller']['id']
+registro = client.post('/register', json={
+    'username': 'cliente@example.test', 'password': 'clave-cliente-123',
+    'nombre': 'Cliente de prueba', 'taller_id': taller_id,
+    'acepto_tratamiento': True,
+})
+assert registro.status_code == 201, registro.get_json()
+cliente = client.post('/login', json={
+    'username': 'cliente@example.test', 'password': 'clave-cliente-123',
+})
+assert cliente.status_code == 200, cliente.get_json()
+moto = client.post('/motos',
+    headers={'Authorization': 'Bearer ' + cliente.get_json()['token']},
+    json={'placa': 'ABC123', 'marca': 'Honda', 'modelo': 'CB'})
+assert moto.status_code == 201, moto.get_json()
+item = client.post('/inventario', headers={'Authorization': 'Bearer ' + owner},
+    json={'nombre': 'Filtro', 'categoria': 'repuesto', 'unidad': 'unidades',
+          'cantidad': 5, 'stock_minimo': 1, 'precio': '125.50'})
+assert item.status_code == 201, item.get_json()
+print('Moto e inventario creados correctamente después de adoptar el esquema.')
+"""
+            resultado = subprocess.run(
+                [sys.executable, '-c', script],
+                cwd=PROJECT_ROOT, env=entorno, capture_output=True, text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 0,
+                resultado.stdout + resultado.stderr,
+            )

@@ -15,11 +15,12 @@ venv_site_packages = ROOT.parent / '.venv' / 'Lib' / 'site-packages'
 if venv_site_packages.exists():
     site.addsitedir(str(venv_site_packages))
 
-from app import app, inicializar_base
+from app import app, aplicar_migraciones, inicializar_base
 from services.ocr_queue import iniciar_trabajador_en_hilo
 
 if __name__ == '__main__':
     if app.config.get('MOTOSMART_AUTO_MIGRATE'):
+        aplicar_migraciones()
         with app.app_context():
             inicializar_base()
     if app.config.get('MOTOSMART_OCR_INLINE_WORKER'):
